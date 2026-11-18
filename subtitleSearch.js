@@ -1,7 +1,7 @@
 import db from "./db.js";
 
-export const MAX_QUERY_LENGTH = 50;
-const MAX_RESULTS = 30;
+export const MAX_QUERY_LENGTH = 60;
+const MAX_RESULTS = 200;
 const CONTEXT_CHARS = 20;
 const LEAD_IN_SECONDS = 1;
 const TITLE_FOLDER_DEPTH = 2; // "tv/Show Name (2010)" - the folder holding a show / movie.

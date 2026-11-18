@@ -13,5 +13,7 @@ secret.config.js
 
 *.db
 
+# Misc.
 code_dump.txt
 dump.sh
+ignore.*

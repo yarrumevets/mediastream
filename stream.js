@@ -6,6 +6,14 @@ import { getFilePath, getVideoDuration } from "./media.js";
 
 const resolution = 480; // 720, 480, etc.
 
+let activeTreePaths = null; // for cache cleanup
+
+// Thrown by a transcode that was stopped because its video was switched away from.
+class TranscodeCancelledError extends Error {}
+const cancelTranscodes = (state) => {
+  for (const ffmpeg of state.processes) ffmpeg.kill("SIGTERM");
+};
+
 // --------------------------------------------------
 
 const SEGMENT_SECONDS = 6;
@@ -38,21 +46,49 @@ const removeOrphanedCaches = () => {
   console.log(`Deleted ${removedCount} orphaned cache(s) from a previous run.`);
 };
 removeOrphanedCaches();
-// Deletes the cache of every video not in keepTreePaths.
+
+// ----------------- clean cache with checks ----------------- //
+
+// A cache entry stays on disk while anything (a request or an FFmpeg job) holds a lease on it.
+// Returns a function that releases the lease; safe to call more than once.
+const acquireLease = (state) => {
+  let released = false;
+  state.leases++;
+  return () => {
+    if (released) return;
+    released = true;
+    state.leases--;
+    removeIfUnused(state);
+  };
+};
+// Deletes a retired entry's directory once nothing is using it.
+const removeIfUnused = (state) => {
+  if (!state.retired || state.leases > 0) return;
+  if (removeCacheDir(state.dir)) {
+    console.log(
+      `Deleted cache: ${state.treePath} (${path.basename(state.dir)})`,
+    );
+  }
+};
+// Retires the cache of every video not in keepTreePaths.
+// Entries still in use are deleted as soon as their last lease is released.
 export const clearStreamCache = (keepTreePaths) => {
   const keep = new Set(keepTreePaths);
-  for (const [filePath, { treePath, dir }] of cache) {
-    if (keep.has(treePath)) continue;
+  activeTreePaths = keep;
+  for (const [filePath, state] of cache) {
+    if (keep.has(state.treePath)) continue;
+
     cache.delete(filePath);
-    if (removeCacheDir(dir)) {
-      console.log(`Deleted cache: ${treePath} (${path.basename(dir)})`);
-    }
+    state.retired = true;
+    cancelTranscodes(state);
+    removeIfUnused(state);
   }
 };
 
 // --------------------------------------------
 
-const transcodeSegment = (filePath, index, duration, dir) => {
+const transcodeSegment = (filePath, index, state) => {
+  const { duration, dir, processes } = state;
   const target = path.join(dir, `${index}.ts`);
   if (fs.existsSync(target)) return Promise.resolve(target);
 
@@ -99,22 +135,34 @@ const transcodeSegment = (filePath, index, duration, dir) => {
       temporary,
     ]);
 
+    processes.add(ffmpeg);
+
     let error = "";
 
     ffmpeg.stderr.on("data", (data) => {
       error += data.toString();
     });
 
-    ffmpeg.on("error", reject);
+    let spawnError;
+
+    ffmpeg.on("error", (err) => {
+      spawnError = err;
+    });
+
     ffmpeg.on("close", (code) => {
+      processes.delete(ffmpeg);
+
       try {
-        if (code !== 0) {
-          fs.rmSync(temporary, { force: true });
-          throw new Error(error || `FFmpeg exited: ${code}`);
+        if (state.retired) throw new TranscodeCancelledError();
+
+        if (spawnError || code !== 0) {
+          throw spawnError || new Error(error || `FFmpeg exited: ${code}`);
         }
-        fs.renameSync(temporary, target); // Throws if the cache dir was deleted mid-transcode.
+
+        fs.renameSync(temporary, target);
         resolve(target);
       } catch (err) {
+        fs.rmSync(temporary, { force: true });
         reject(err);
       }
     });
@@ -124,6 +172,11 @@ const transcodeSegment = (filePath, index, duration, dir) => {
 export const streamVideo = async (req, res) => {
   const treePath = req.query.path;
   if (typeof treePath !== "string") return res.sendStatus(400);
+
+  //
+  if (activeTreePaths && !activeTreePaths.has(treePath)) {
+    return res.sendStatus(409);
+  }
 
   const filePath = getFilePath(treePath);
   if (!filePath) return res.sendStatus(404);
@@ -138,10 +191,15 @@ export const streamVideo = async (req, res) => {
         duration,
         dir,
         segments: new Map(),
+        leases: 0, // safe cache cleanup
+        retired: false, // safe cache cleanup
+        processes: new Set(), // running FFmpeg processes, killed on retire
+        transcodeTimes: [], // track time to transcode sequences. (Note: existing segments will have near-zero time, throwing off averages.)
       });
     }
 
     const state = cache.get(filePath);
+    res.on("close", acquireLease(state)); // Held until the response is finished or aborted.
     const { duration, dir, segments } = state;
     const count = Math.ceil(duration / SEGMENT_SECONDS);
 
@@ -183,14 +241,39 @@ export const streamVideo = async (req, res) => {
     }
 
     if (!segments.has(index)) {
-      const job = transcodeSegment(filePath, index, duration, dir);
+      const releaseJob = acquireLease(state);
+      const start = performance.now();
+      const job = transcodeSegment(filePath, index, state);
+
       segments.set(index, job);
-      job.catch(() => segments.delete(index));
+
+      job
+        .then(() => {
+          if (state.retired) return;
+
+          const ms = performance.now() - start;
+          const times = state.transcodeTimes;
+
+          times.push(ms);
+          if (times.length > 10) times.shift();
+
+          const avg = times.reduce((sum, t) => sum + t, 0) / times.length;
+
+          console.log(
+            `Transcode: ${ms.toFixed(0)}ms | Average (${times.length}): ${avg.toFixed(0)}ms`,
+          );
+        })
+        .catch(() => segments.delete(index))
+        .finally(releaseJob);
     }
 
     const target = await segments.get(index);
     return res.type("video/mp2t").sendFile(target);
   } catch (err) {
+    if (err instanceof TranscodeCancelledError) {
+      if (!res.headersSent) res.sendStatus(409);
+      return;
+    }
     console.error("Stream error:", err);
     if (!res.headersSent) res.sendStatus(500);
   }
