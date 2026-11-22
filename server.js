@@ -61,6 +61,11 @@ app.post("/logout", (req, res) => {
   res.json({ ok: true });
 });
 
+// video.html was merged into videostream.html; keep old links and bookmarks working.
+app.get("/video.html", (req, res) => {
+  res.redirect(req.originalUrl.replace("/video.html", "/videostream.html"));
+});
+
 // serve static files
 app.use(express.static("public"));
 

@@ -19,6 +19,7 @@
 
     <div id="playbackOptions">
       <button id="skipIntroButton" type="button" hidden>Skip Intro ⏩</button>
+      <span id="playbackModeIcon">&#x1F7E2;</span>
       <button id="nextButton" type="button">Next ⏭</button>
       <button id="watchCreditsButton" type="button" hidden>
         Watch Credits
@@ -27,6 +28,7 @@
         <input id="autoAdvanceToggle" type="checkbox" />
         Auto advance
       </label>
+      <button id="playbackModeButton" type="button">&#x1F535; Use HLS</button>
     </div>
 
     <!-- SCRIPTS -->
@@ -38,6 +40,7 @@
     <!-- <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script> -->
     <!-- yarn add hls.js , then copied into public -->
     <script src="/hls.min.js"></script>
+    <script src="/videoSource.js"></script>
     <script>
       const getBaseUrl = () => {
         return `${window.location.origin}${window.location.pathname
@@ -65,6 +68,8 @@
         const videoType = url.searchParams.get("type"); // movie, series, ...
         const subtitles = url.searchParams.get("subtitle");
         let videoId = url.searchParams.get("id");
+        const initialPlaybackMode =
+          url.searchParams.get("player") === "hls" ? "hls" : "native";
 
         const decodedVideoUrl = decodeURIComponent(videoUrl);
         const videoFolder = decodedVideoUrl.split("/")[0];
@@ -73,26 +78,7 @@
         const videoTitleElement = document.getElementById("videoTitle");
         videoTitleElement.innerHTML = videoTitle;
 
-        // // Video player ! - no longer needed for streaming
-        // const videoPlayer = document.getElementById("videoPlayer");
-        // const videoSource = document.createElement("source");
-        // videoPlayer.append(videoSource);
-
-        // -------------------------------------[ UPDATE FOR STREAMING]
-        // regular file play
-        // videoSource.src = `/file?path=${videoUrl}&type=${videoType}`;
-        // streaming update
-        const streamUrl = `/stream?path=${encodeURIComponent(videoUrl)}`;
-        if (Hls.isSupported()) {
-          const hls = new Hls();
-          hls.on(Hls.Events.ERROR, (_, data) => {
-            console.error("HLS error:", data);
-          });
-          hls.loadSource(streamUrl);
-          hls.attachMedia(videoPlayer);
-        } else if (videoPlayer.canPlayType("application/vnd.apple.mpegurl")) {
-          videoPlayer.src = streamUrl;
-        }
+        const videoPlayer = document.getElementById("videoPlayer");
 
         // Subtitles: plain <track> elements; the browser's own CC menu handles selection.
         const addSubtitleTracks = async () => {
@@ -137,6 +123,15 @@
             }),
           });
 
+        // Show / movie folder of a tree path (section/title).
+        const titleFolderOf = (treePath) =>
+          treePath.split("/").slice(0, 2).join("/");
+        // Videos within the same title keep HLS; anything else starts native.
+        const playbackModeFlags = (treePath) =>
+          videoSource.getMode() === "hls" &&
+          titleFolderOf(treePath) === titleFolderOf(videoUrl)
+            ? { player: "hls" }
+            : {};
         // Helper - build the player URL for a video ({ treePath, name, mediaId }), plus any extra flags.
         const videoPageUrl = ({ treePath, name, mediaId }, flags = {}) => {
           const params = new URLSearchParams({
@@ -144,6 +139,7 @@
             name,
             id: mediaId,
             autoplay: 1,
+            ...playbackModeFlags(treePath),
             ...flags,
           });
           return `/videostream.html?${params}`;
@@ -161,6 +157,27 @@
               console.error("Error: ", err);
             });
         };
+
+        // ---------------- Playback Source (Native / HLS) ----------------
+        const playbackModeIcon = document.getElementById("playbackModeIcon");
+        const playbackModeButton =
+          document.getElementById("playbackModeButton");
+        const { MODE_INFO } = VideoSource;
+        const renderPlaybackMode = (mode) => {
+          const otherMode = mode === "native" ? "hls" : "native";
+          playbackModeIcon.textContent = MODE_INFO[mode].icon;
+          playbackModeIcon.title = `Playing via ${MODE_INFO[mode].label}`;
+          playbackModeButton.textContent = `${MODE_INFO[otherMode].icon} Use ${MODE_INFO[otherMode].label}`;
+        };
+        const videoSource = VideoSource.create({
+          videoPlayer,
+          fileUrl: `/file?path=${encodeURIComponent(videoUrl)}`,
+          streamUrl: `/stream?path=${encodeURIComponent(videoUrl)}`,
+          initialMode: initialPlaybackMode,
+          restoreState: applyRemoteState,
+          onModeChange: renderPlaybackMode,
+        });
+        playbackModeButton.addEventListener("click", videoSource.toggle);
 
         // Broadcase this client's play / pause / seek, and ignore
         const sendControl = (paused) => {
