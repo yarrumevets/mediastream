@@ -18,7 +18,11 @@
     </video>
 
     <div id="playbackOptions">
+      <button id="skipIntroButton" type="button" hidden>Skip Intro ⏩</button>
       <button id="nextButton" type="button">Next ⏭</button>
+      <button id="watchCreditsButton" type="button" hidden>
+        Watch Credits
+      </button>
       <label>
         <input id="autoAdvanceToggle" type="checkbox" />
         Auto advance
@@ -27,6 +31,7 @@
 
     <!-- SCRIPTS -->
     <script src="/config.js"></script>
+    <script src="/skipSegments.js"></script>
     <!-- HLS if using cdn
     // -------------------------------------[ UPDATE FOR STREAMING]
     -->
@@ -233,6 +238,18 @@
             autoAdvanceToggle.checked ? "on" : "off",
           );
         });
+
+        // Skip Intro / outro countdown (only for videos with detected segments).
+        SkipSegments.attach({
+          mediaId: videoId,
+          videoPlayer,
+          nextButton,
+          autoAdvanceToggle,
+          skipIntroButton: document.getElementById("skipIntroButton"),
+          watchCreditsButton: document.getElementById("watchCreditsButton"),
+          onAdvance: playNextVideo,
+        });
+        // Initialize
 
         // Initialize
         const init = async () => {

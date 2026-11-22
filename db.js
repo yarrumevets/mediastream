@@ -67,6 +67,14 @@ db.exec(
     start_seconds REAL NOT NULL,
     text TEXT NOT NULL,
     FOREIGN KEY (media_id) REFERENCES media(id)
+);
+
+  CREATE TABLE IF NOT EXISTS media_segments (
+    media_id TEXT PRIMARY KEY,
+    intro_start REAL,
+    intro_end REAL,
+    outro_start REAL,
+    FOREIGN KEY (media_id) REFERENCES media(id)
   );
 `,
 );

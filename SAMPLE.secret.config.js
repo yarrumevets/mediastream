@@ -1,3 +1,5 @@
+const tvSections = ["/Volumes/MyDrive/tvShows"];
+
 const secretConfig = {
   port: 1111,
   cookieSecret: "some-long-random-secret",
@@ -11,8 +13,9 @@ const secretConfig = {
     {
       name: "TV Series",
       displayName: "📺 TV Series 🛋️",
-      roots: ["/Volumes/MyDrive/tvShows"],
+      roots: tvSections,
     },
   ],
+  tvSections, // explicitly expor
 };
 export default secretConfig;

@@ -28,7 +28,7 @@ import { streamVideo, clearStreamCache } from "./stream.js";
 import { markFavorites, getFavoriteFolders, setFavorite } from "./favorites.js";
 import { markWatched } from "./watched.js";
 import { searchTmdb } from "./tmdb.js";
-
+import { getSegments } from "./segments.js";
 import { normalizeSearchQuery, searchSubtitles } from "./subtitleSearch.js";
 
 await initMedia(); // @TODO - refactor - this is probably a useless function and should just be moved here so the server can dictate which init calls are made.
@@ -91,6 +91,11 @@ app.get("/subtitles", (req, res) => {
   res.json({ subtitles: getSubtitles(req.query.path) });
 });
 
+app.get("/segments", (req, res) => {
+  const { mediaId } = req.query;
+  if (typeof mediaId !== "string") return res.status(400).json({ ok: false });
+  res.json(getSegments(mediaId));
+});
 // -------------------------------[ PLAYBACK ]----------------------------------//
 
 app.post("/select-video", (req, res) => {
