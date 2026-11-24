@@ -145,25 +145,7 @@ const getFolderContents = async (path) => {
 };
 
 const buildPage = async (path) => {
-  // TMDB Info setup stuff
-  const parts = path.split("/");
-  const type = { movies: "movie", tv: "tv" }[parts[0]] ?? null;
-  const titleMatch = parts[1]?.match(/^(.*?)\s*\((\d{4})\)$/);
-  selectedTitle =
-    parts.length === 2 && type
-      ? titleMatch
-        ? { type, title: titleMatch[1], year: titleMatch[2] }
-        : { type, title: parts[1] }
-      : null;
-  if (!selectedTitle) {
-    tmdbSection.hidden = true;
-  } else {
-    tmdbSection.hidden = false;
-  }
-  tmdbInfoView.innerHTML = "...";
-
-  console.log("PARTS: ", parts, "\nselectedTitle: ", selectedTitle);
-
+  TmdbInfo.show(path);
   // Build page.
   elFileList.innerHTML = "";
   try {
@@ -174,48 +156,5 @@ const buildPage = async (path) => {
     elFileList.innerHTML = `<li>Error loading files.</li>`;
   }
 };
-
-// TMDB Info stuff
-
-// Keys shown per result, per type (TMDB's key names differ between movies and tv).
-const TMDB_FIELDS = {
-  tv: [
-    "original_name",
-    "origin_country",
-    "original_language",
-    "first_air_date",
-    "overview",
-  ],
-  movie: ["original_title", "original_language", "release_date", "overview"],
-};
-const TMDB_RESULT_SEPARATOR = "\n\n--------------------\n\n";
-const formatTmdbResults = (type, results) =>
-  results
-    .map((result) =>
-      TMDB_FIELDS[type].map((key) => `${key}: ${result[key] ?? ""}`).join("\n"),
-    )
-    .join(TMDB_RESULT_SEPARATOR);
-
-const tmdbButton = document.getElementById("tmdbButton");
-const tmdbInfoView = document.getElementById("tmdbInfo");
-const tmdbSection = document.getElementById("tmdbSection");
-let selectedTitle = null;
-
-tmdbButton.addEventListener("click", async () => {
-  if (!selectedTitle) return;
-  try {
-    const params = new URLSearchParams(selectedTitle);
-    const { type } = selectedTitle; // captured in case the user navigates before the response arrives.
-    const res = await fetch(`/tmdb?${params}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const data = await res.json();
-
-    tmdbInfoView.textContent =
-      formatTmdbResults(type, data.results ?? []) || "No results";
-  } catch (err) {
-    tmdbInfoView.textContent = err.message;
-  }
-});
 
 buildPage(initialPath);

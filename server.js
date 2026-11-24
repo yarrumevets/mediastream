@@ -1,6 +1,7 @@
 import express from "express";
 import cookieParser from "cookie-parser";
 import secretConfig from "./secret.config.js";
+
 import {
   createUser,
   authenticateUser,
@@ -8,13 +9,19 @@ import {
   AUTH_COOKIE_NAME,
   AUTH_COOKIE_OPTIONS,
 } from "./auth.js";
+
 import {
   initMedia,
   getDirContents,
   getFilePath,
   getNextVideo,
   getSubtitles,
+  getTitleFolder,
 } from "./media.js";
+
+import { TMDB_TYPES, searchTmdb, toTitleSummary } from "./tmdb.js";
+import { getVerifiedTitle, verifyTmdbTitle } from "./tmdbMetadata.js";
+
 import {
   getCurrentVideo,
   getProgress,
@@ -24,10 +31,10 @@ import {
   startPlaybackPersistence,
   getWatchedTreePaths,
 } from "./playback.js";
+
 import { streamVideo, clearStreamCache } from "./stream.js";
 import { markFavorites, getFavoriteFolders, setFavorite } from "./favorites.js";
 import { markWatched } from "./watched.js";
-import { searchTmdb } from "./tmdb.js";
 import { getSegments } from "./segments.js";
 import { normalizeSearchQuery, searchSubtitles } from "./subtitleSearch.js";
 
@@ -156,24 +163,51 @@ app.put("/favorites", (req, res) => {
 });
 
 // --------------------------------[ TMDB ]-------------------------------//
-
 app.get("/tmdb", async (req, res) => {
   const { type, title, year } = req.query;
-
   if (
-    !["movie", "tv"].includes(type) ||
+    !TMDB_TYPES.includes(type) ||
     typeof title !== "string" ||
     !title.trim()
   ) {
     return res.status(400).json({ error: "Invalid type or title" });
   }
-
   try {
     const response = await searchTmdb(type, title, year);
-    res.status(response.status).json(await response.json());
+    const data = await response.json();
+    if (!response.ok) return res.status(response.status).json(data);
+    res.json({
+      results: (data.results ?? []).map((result) =>
+        toTitleSummary(type, result),
+      ),
+    });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: "TMDB request failed" });
+  }
+});
+app.get("/tmdb/verified", (req, res) => {
+  const { path } = req.query;
+  if (typeof path !== "string")
+    return res.status(400).json({ error: "Invalid path" });
+  res.json({ title: getVerifiedTitle(path) });
+});
+app.put("/tmdb/verified", async (req, res) => {
+  const { path, type, tmdbId } = req.body;
+  if (
+    typeof path !== "string" ||
+    !getTitleFolder(path) ||
+    !TMDB_TYPES.includes(type) ||
+    !Number.isInteger(tmdbId) ||
+    tmdbId <= 0
+  ) {
+    return res.status(400).json({ error: "Invalid path, type or TMDB id" });
+  }
+  try {
+    res.json({ title: await verifyTmdbTitle(path, type, tmdbId) });
+  } catch (err) {
+    console.error(err);
+    res.status(502).json({ error: "TMDB verification failed" });
   }
 });
 

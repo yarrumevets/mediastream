@@ -76,6 +76,58 @@ db.exec(
     outro_start REAL,
     FOREIGN KEY (media_id) REFERENCES media(id)
   );
+  CREATE TABLE IF NOT EXISTS tmdb_titles (
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    original_language TEXT,
+    origin_country TEXT,
+    release_date TEXT,
+    overview TEXT,
+    poster_path TEXT,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (type, tmdb_id)
+  );
+  CREATE TABLE IF NOT EXISTS title_folder_tmdb (
+    tree_path TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    verified_at TEXT NOT NULL,
+    FOREIGN KEY (type, tmdb_id) REFERENCES tmdb_titles(type, tmdb_id)
+  );
+  CREATE TABLE IF NOT EXISTS tmdb_people (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    profile_path TEXT
+  );
+  CREATE TABLE IF NOT EXISTS tmdb_title_credits (
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    person_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    credit_order INTEGER,
+    PRIMARY KEY (type, tmdb_id, person_id, role, detail),
+    FOREIGN KEY (type, tmdb_id) REFERENCES tmdb_titles(type, tmdb_id),
+    FOREIGN KEY (person_id) REFERENCES tmdb_people(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tmdb_title_credits_person ON tmdb_title_credits(person_id);
+  CREATE TABLE IF NOT EXISTS tmdb_companies (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    origin_country TEXT,
+    logo_path TEXT
+  );
+  CREATE TABLE IF NOT EXISTS tmdb_title_companies (
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    company_id INTEGER NOT NULL,
+    PRIMARY KEY (type, tmdb_id, company_id),
+    FOREIGN KEY (type, tmdb_id) REFERENCES tmdb_titles(type, tmdb_id),
+    FOREIGN KEY (company_id) REFERENCES tmdb_companies(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tmdb_title_companies_company ON tmdb_title_companies(company_id);
 `,
 );
 
