@@ -40,9 +40,8 @@ A basic `users` table and login system exist mainly so playback progress/favorit
 - **Resume playback** — Each user's position in each video is persisted server-side (SQLite) and playback resumes from there automatically, independent of which device/browser is used.
 - **Next video / auto-advance** — Videos within a section play in natural (numeric-aware) order; a "Next" button and an optional auto-advance toggle move to the next video in sequence when one ends.
 - **Cross-device synchronized playback ("Watch Along")** — Play/pause/seek state is broadcast from whichever device is controlling playback and picked up by other logged-in devices via a lightweight heartbeat, including switching to whatever video another device just started. The login page offers a direct "Watch along" link to join what's currently playing.
-- **Two playback modes**:
-  - `video.html` — plays the source file directly in the `<video>` element (simple, but limited to formats/codecs the browser supports natively).
-  - `videostream.html` — on-the-fly HLS transcoding via FFmpeg (`stream.js`), so formats/codecs the browser can't play natively still work. Segments are transcoded to H.264/AAC and cached per video; caches for videos no one is actively watching are cleaned up automatically.
+- **Unified native/HLS playback** (`videostream.html`) — Tries native browser playback first (simple, no transcoding) and automatically falls back to on-the-fly HLS transcoding via FFmpeg (`stream.js`) when the browser can't play the source format/codec natively. A manual 🟢 Native / 🔵 HLS toggle is available, and switching modes preserves playback position and play/pause state. Segments are transcoded to H.264/AAC and cached per video; caches for videos no one is actively watching are cleaned up automatically, with lease-based protection so in-flight transcodes/responses aren't torn down mid-use, and obsolete FFmpeg jobs are cancelled when a video is switched away from.
+- **TV intro/outro detection & skipping** (`detectSegments.js`) — Audio-fingerprints each episode (via FFmpeg's `chromaprint` muxer) and compares episodes within the same season folder to find recurring intro/outro segments (requiring ~80% episode agreement, ignoring anything shorter than 5 seconds). Detected timestamps are stored in SQLite and surfaced in the player as a Skip Intro button and a 10-second "Next Episode" countdown (with a Watch Credits option to cancel it) when auto-advance is on.
 - **Subtitles** — External subtitle files (`.srt`, `.ass`, `.ssa`) and embedded subtitle tracks are automatically converted to WebVTT via FFmpeg, with language detected from the filename or stream tags. Subtitles are exposed as native `<track>` elements, so selection is handled by the browser's own CC/subtitles menu.
 - **Media indexing (SQLite)** — Every video is identified by a content hash (first 10MB + file size), so renamed/moved files keep their history, and a scan reports (without touching) duplicate files. A separate pass probes each video with `ffprobe` and stores duration, container, codecs, resolution, and pixel format for reuse (e.g. deciding where "near the end of the video" starts).
 - **Authentication** — Simple username/password accounts (salted + hashed, scrypt), session via a signed, httpOnly cookie. Everything except the login page requires a session.
@@ -57,7 +56,7 @@ cd mediastream
 yarn
 ```
 
-This app also shells out to **FFmpeg and FFprobe** for streaming, subtitle conversion, and media probing — install them and make sure both are on your `PATH`.
+This app also shells out to **FFmpeg and FFprobe** for streaming, subtitle conversion, and media probing — install them and make sure both are on your `PATH`. TV intro/outro detection additionally requires an FFmpeg built with `--enable-chromaprint`; if it's missing, `detectSegments.js` just reports it and exits without failing anything else.
 
 ### Files to create:
 
@@ -86,6 +85,12 @@ Generate/refresh subtitle tracks (safe to re-run; only processes videos not yet 
 node subtitles.js
 ```
 
+Detect TV intro/outro segments (safe to re-run; only analyzes episodes not yet processed):
+
+```bash
+node detectSegments.js
+```
+
 Start the server:
 
 ```bash
@@ -106,7 +111,7 @@ Go to `http://localhost:<PORT>` in your browser, sign up, and log in.
 
 ## 🪲 Known Issues
 
-🐞 **Autoplay on video switches**: Opening a video with `autoplay=1` by pasting its URL into browser A causes browser B to autoplay, but A remains paused. Clicking a link with the same URL autoplays both. Likely related to reloading `video.html`/`videostream.html` instead of switching videos in-place.
+🐞 **Autoplay on video switches**: Opening a video with `autoplay=1` by pasting its URL into browser A causes browser B to autoplay, but A remains paused. Clicking a link with the same URL autoplays both. Likely related to reloading `videostream.html` instead of switching videos in-place.
 
 ⚠️ **Unsaved progress on video switches**: Should persist playback position when switching, otherwise up to ~10 seconds of progress can be lost. (minor)
 
@@ -127,8 +132,8 @@ Go to `http://localhost:<PORT>` in your browser, sign up, and log in.
 - Selectable HLS quality/resolution (currently a single fixed 480p transcode).
 - Full-text search across the library (title, folder, maybe subtitle contents).
 - Clean up or remove unused legacy code (e.g. `utilities.js` duplicates logic now in `auth.js`/`media.js`/`update.js`).
-- Pick one playback mode going forward (`video.html` vs `videostream.html`) once HLS reliably covers the formats direct playback was kept around for.
 - Replace the TMDB lookup's placeholder styling/layout with a real UI, and use results to auto-fill folder metadata instead of just displaying them.
+- Extend intro/outro detection beyond same-season comparison (e.g. cross-season, or per-episode when a season has too few episodes to agree).
 
 ## ☢️ Hard Reset
 
