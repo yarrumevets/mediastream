@@ -47,14 +47,16 @@ span {
   text-shadow: #000 1px 0 10px;
 }
 
-ul#filesList {
+ul#filesList,
+ul.coverList {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
   gap: 1vw;
 }
 
-ul#filesList li.fileWrapper {
+ul#filesList li.fileWrapper,
+ul.coverList li.fileWrapper {
   display: flex;
   flex-direction: column;
   gap: 1vw;
@@ -187,4 +189,15 @@ ul#filesList li.fileWrapper {
 }
 #subtitleResults strong {
   color: lightblue;
+}
+
+/* ----------------------[ SUGGESTED PICKS ]-----------------------  */
+#suggestionsSection {
+  color: #eee;
+}
+.suggestionRow {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3vw;
 }

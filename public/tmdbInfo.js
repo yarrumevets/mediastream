@@ -7,6 +7,11 @@
     ["Origin country", "originCountry"],
     ["Original language", "originalLanguage"],
     ["Release date", "releaseDate"],
+    ["Genres", "genres"],
+    ["Directors", "directors"],
+    ["Top cast", "cast"],
+    ["Production companies", "companies"],
+    ["Keywords", "keywords"],
     ["Overview", "overview"],
   ];
   const tmdbSection = document.getElementById("tmdbSection");
@@ -25,10 +30,15 @@
   };
   // Guards against responses arriving after the user has navigated elsewhere.
   const isCurrent = (treePath) => selectedTitle?.treePath === treePath;
+
+  const formatValue = (value) =>
+    Array.isArray(value) ? value.join(", ") : value;
   const formatSummary = (summary) =>
-    SUMMARY_FIELDS.filter(([, key]) => summary[key])
-      .map(([label, key]) => `${label}: ${summary[key]}`)
+    SUMMARY_FIELDS.map(([label, key]) => [label, formatValue(summary[key])])
+      .filter(([, value]) => value)
+      .map(([label, value]) => `${label}: ${value}`)
       .join("\n");
+
   const showVerified = (summary) => {
     tmdbButton.hidden = true;
     tmdbInfoView.textContent = `✔ Verified TMDB match\n\n${formatSummary(summary)}`;
@@ -37,6 +47,7 @@
     const confirmed = confirm(
       `Use "${result.title}" (${result.releaseDate ?? "no date"}) as the TMDB match for "${selectedTitle.title}"?\n\nThis cannot be undone.`,
     );
+
     if (!confirmed) return;
     const buttons = [...tmdbInfoView.querySelectorAll("button")];
     buttons.forEach((button) => (button.disabled = true));
@@ -53,11 +64,15 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { title } = await res.json();
       if (isCurrent(treePath)) showVerified(title);
+      document.dispatchEvent(
+        new CustomEvent("tmdb-verified", { detail: { treePath } }),
+      );
     } catch (err) {
       alert(`Verification failed: ${err.message}`);
       buttons.forEach((button) => (button.disabled = false));
     }
   };
+
   const createResultElement = (treePath, result) => {
     const wrapper = document.createElement("div");
     const details = document.createElement("div");

@@ -21,6 +21,7 @@ import {
 
 import { TMDB_TYPES, searchTmdb, toTitleSummary } from "./tmdb.js";
 import { getVerifiedTitle, verifyTmdbTitle } from "./tmdbMetadata.js";
+import { getSuggestedPicks } from "./suggestedPicks.js";
 
 import {
   getCurrentVideo,
@@ -209,6 +210,28 @@ app.put("/tmdb/verified", async (req, res) => {
     console.error(err);
     res.status(502).json({ error: "TMDB verification failed" });
   }
+});
+
+// --------------------------------[ SUGGESTED PICKS ]-------------------------------//
+app.get("/suggestions", (req, res) => {
+  const { path } = req.query;
+  if (typeof path !== "string")
+    return res.status(400).json({ error: "Invalid path" });
+  const isAvailable = (treePath) => Boolean(getTitleFolder(treePath));
+  const toEntries = (treePaths) =>
+    markWatched(
+      req.userId,
+      markFavorites(req.userId, treePaths.map(getTitleFolder)),
+    );
+  const picks = getSuggestedPicks(path, isAvailable);
+  res.json({
+    picks: Object.fromEntries(
+      Object.entries(picks).map(([id, treePaths]) => [
+        id,
+        toEntries(treePaths),
+      ]),
+    ),
+  });
 });
 
 // --------------------------------[ SUBTITLE SEARCH ]-------------------------------//

@@ -146,6 +146,7 @@ const getFolderContents = async (path) => {
 
 const buildPage = async (path) => {
   TmdbInfo.show(path);
+  SuggestedPicks.show(path, (entry) => buildDirLink(entry, false));
   // Build page.
   elFileList.innerHTML = "";
   try {

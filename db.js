@@ -77,6 +77,7 @@ db.exec(
     FOREIGN KEY (media_id) REFERENCES media(id)
   );
   CREATE TABLE IF NOT EXISTS tmdb_titles (
+    details_version INTEGER NOT NULL DEFAULT 1,
     type TEXT NOT NULL,
     tmdb_id INTEGER NOT NULL,
     title TEXT NOT NULL,
@@ -128,10 +129,38 @@ db.exec(
     FOREIGN KEY (company_id) REFERENCES tmdb_companies(id)
   );
   CREATE INDEX IF NOT EXISTS idx_tmdb_title_companies_company ON tmdb_title_companies(company_id);
+
+  CREATE TABLE IF NOT EXISTS tmdb_genres (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tmdb_title_genres (
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    genre_id INTEGER NOT NULL,
+    PRIMARY KEY (type, tmdb_id, genre_id),
+    FOREIGN KEY (type, tmdb_id) REFERENCES tmdb_titles(type, tmdb_id),
+    FOREIGN KEY (genre_id) REFERENCES tmdb_genres(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tmdb_title_genres_genre ON tmdb_title_genres(genre_id);
+  CREATE TABLE IF NOT EXISTS tmdb_keywords (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tmdb_title_keywords (
+    type TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    keyword_id INTEGER NOT NULL,
+    PRIMARY KEY (type, tmdb_id, keyword_id),
+    FOREIGN KEY (type, tmdb_id) REFERENCES tmdb_titles(type, tmdb_id),
+    FOREIGN KEY (keyword_id) REFERENCES tmdb_keywords(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tmdb_title_keywords_keyword ON tmdb_title_keywords(keyword_id);
 `,
 );
 
-// ⚠️ ----- Migrations -----
+// ⚠️ --------------------------------- Migrations --------------------------------- ⚠️ //
+
 // Favorites moved from individual videos to folders: drop the old per-video column.
 // @TODO - remove once unneeded after development cleanup.
 const hasVideoFavoriteColumn = db
@@ -167,5 +196,15 @@ const hasSubtitlesProcessedColumn = db
   .some((column) => column.name === "subtitles_processed");
 if (!hasSubtitlesProcessedColumn) {
   db.exec("ALTER TABLE media ADD COLUMN subtitles_processed INTEGER DEFAULT 0");
+}
+
+// tmdb_titles gained details_version: which TMDB data a title was saved with (refreshTmdbTitles.js updates older ones).
+const hasDetailsVersionColumn = db
+  .pragma("table_info(tmdb_titles)")
+  .some((column) => column.name === "details_version");
+if (!hasDetailsVersionColumn) {
+  db.exec(
+    "ALTER TABLE tmdb_titles ADD COLUMN details_version INTEGER NOT NULL DEFAULT 1",
+  );
 }
 export default db;

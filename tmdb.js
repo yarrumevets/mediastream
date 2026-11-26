@@ -17,15 +17,19 @@ export async function searchTmdb(type, title, year) {
   }
   return tmdbFetch(`/search/${type}`, params);
 }
+
 // A title's full details, with its credits appended.
 export async function getTmdbDetails(type, tmdbId) {
-  const params = new URLSearchParams({ append_to_response: CREDITS_KEY[type] });
+  const params = new URLSearchParams({
+    append_to_response: `${CREDITS_KEY[type]},keywords`,
+  });
   const response = await tmdbFetch(`/${type}/${tmdbId}`, params);
   if (!response.ok) {
     throw new Error(`TMDB details request failed: HTTP ${response.status}`);
   }
   return response.json();
 }
+
 // ----------------------[ TMDB responses → app shapes ]----------------------
 // Movies and tv use different key names; this is the shared shape the app stores and displays.
 export const toTitleSummary = (type, result) => ({
@@ -58,6 +62,7 @@ const crewRole = (department, job) => {
   if (department === "Production" && /Producer$/.test(job)) return "producer";
   return null;
 };
+
 // Movie credits hold one character / job per entry; tv aggregate credits hold several.
 const charactersOf = (member) =>
   member.roles?.map((role) => role.character) ?? [member.character];
@@ -89,6 +94,7 @@ const toCreatorCredits = (creators) =>
     detail: "",
     creditOrder: null,
   }));
+
 // People, their credits, and production companies from a title's details.
 export const toTitleCredits = (type, details) => {
   const { cast = [], crew = [] } = details[CREDITS_KEY[type]] ?? {};
@@ -108,3 +114,19 @@ export const toTitleCredits = (type, details) => {
     companies: (details.production_companies ?? []).map(toCompany),
   };
 };
+
+const toTag = ({ id, name }) => ({ id, name });
+// Genres and keywords; movies list keywords under `keywords`, tv under `results`.
+export const toTitleTags = (details) => ({
+  genres: (details.genres ?? []).map(toTag),
+  keywords: (details.keywords?.keywords ?? details.keywords?.results ?? []).map(
+    toTag,
+  ),
+});
+
+// Everything saved for a title, from its details.
+export const toTitleRecord = (type, details) => ({
+  summary: toTitleSummary(type, details),
+  ...toTitleCredits(type, details),
+  ...toTitleTags(details),
+});
