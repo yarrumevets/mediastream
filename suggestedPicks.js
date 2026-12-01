@@ -2,48 +2,69 @@
 import db from "./db.js";
 // Computed in this order (likely most → least restrictive); a title picked once is skipped by later criteria.
 // rank(shared) returns sort values, highest first; the first must be > 0 to qualify. Limits are maximums.
+// reasons: the shared items sent with each pick, showing why it was suggested.
 const CRITERIA = [
-  { id: "director", limit: 3, rank: (shared) => [shared.directors] },
-  { id: "company", limit: 2, rank: (shared) => [shared.companies] },
-  { id: "cast", limit: 5, rank: (shared) => [shared.cast] },
+  {
+    id: "director",
+    limit: 3,
+    reasons: ["directors"],
+    rank: (shared) => [shared.directors.length],
+  },
+  {
+    id: "company",
+    limit: 2,
+    reasons: ["companies"],
+    rank: (shared) => [shared.companies.length],
+  },
+  {
+    id: "cast",
+    limit: 5,
+    reasons: ["cast"],
+    rank: (shared) => [shared.cast.length],
+  },
   {
     id: "diffGenres",
     limit: 5,
-    isEligible: (shared) => shared.genres === 0,
-    rank: (shared) => [shared.keywords],
+    reasons: ["keywords"],
+    isEligible: (shared) => shared.genres.length === 0,
+    rank: (shared) => [shared.keywords.length],
   },
   {
     id: "sameGenres",
     limit: 5,
-    isEligible: (shared) => shared.genres > 0,
-    rank: (shared) => [shared.keywords, shared.genres],
+    reasons: ["genres", "keywords"],
+    isEligible: (shared) => shared.genres.length > 0,
+    rank: (shared) => [shared.keywords.length, shared.genres.length],
   },
 ];
-// Per other title: how many items in `table` it shares with the given title.
-const sharedCountQuery = (table, column, condition = "1 = 1") =>
+// Per other title: the items in `table` it shares with the given title, with their names.
+const sharedItemsQuery = (table, column, namesTable, condition = "1 = 1") =>
   db.prepare(`
-    SELECT other.type, other.tmdb_id AS tmdbId, COUNT(DISTINCT other.${column}) AS count
+    SELECT DISTINCT other.type, other.tmdb_id AS tmdbId, names.id, names.name
     FROM ${table} mine
     JOIN ${table} other ON other.${column} = mine.${column}
+    JOIN ${namesTable} names ON names.id = other.${column}
     WHERE mine.type = @type AND mine.tmdb_id = @tmdbId
       AND NOT (other.type = @type AND other.tmdb_id = @tmdbId)
       AND ${condition}
-    GROUP BY other.type, other.tmdb_id
+    ORDER BY names.name
   `);
-const SHARED_COUNTS = {
-  directors: sharedCountQuery(
+const SHARED_ITEMS = {
+  directors: sharedItemsQuery(
     "tmdb_title_credits",
     "person_id",
+    "tmdb_people",
     "mine.role = 'director' AND other.role = 'director'",
   ),
-  cast: sharedCountQuery(
+  cast: sharedItemsQuery(
     "tmdb_title_credits",
     "person_id",
+    "tmdb_people",
     "mine.role = 'cast' AND other.role = 'cast'",
   ),
-  companies: sharedCountQuery("tmdb_title_companies", "company_id"),
-  genres: sharedCountQuery("tmdb_title_genres", "genre_id"),
-  keywords: sharedCountQuery("tmdb_title_keywords", "keyword_id"),
+  companies: sharedItemsQuery("tmdb_title_companies", "company_id", "tmdb_companies"),
+  genres: sharedItemsQuery("tmdb_title_genres", "genre_id", "tmdb_genres"),
+  keywords: sharedItemsQuery("tmdb_title_keywords", "keyword_id", "tmdb_keywords"),
 };
 const selectFolderTitle = db.prepare(
   "SELECT type, tmdb_id AS tmdbId FROM title_folder_tmdb WHERE tree_path = ?",
@@ -55,8 +76,8 @@ const selectOtherFolders = db.prepare(`
 `);
 const titleKey = ({ type, tmdbId }) => `${type}:${tmdbId}`;
 const noneShared = () =>
-  Object.fromEntries(Object.keys(SHARED_COUNTS).map((key) => [key, 0]));
-// One candidate per other title (its first available folder), with its shared counts.
+  Object.fromEntries(Object.keys(SHARED_ITEMS).map((key) => [key, []]));
+// One candidate per other title (its first available folder), with the names of what it shares.
 const getCandidates = (title, isAvailable) => {
   const candidates = new Map();
   for (const folder of selectOtherFolders.all(title)) {
@@ -64,10 +85,9 @@ const getCandidates = (title, isAvailable) => {
     if (candidates.has(key) || !isAvailable(folder.treePath)) continue;
     candidates.set(key, { treePath: folder.treePath, shared: noneShared() });
   }
-  for (const [dimension, query] of Object.entries(SHARED_COUNTS)) {
+  for (const [dimension, query] of Object.entries(SHARED_ITEMS)) {
     for (const row of query.all(title)) {
-      const candidate = candidates.get(titleKey(row));
-      if (candidate) candidate.shared[dimension] = row.count;
+      candidates.get(titleKey(row))?.shared[dimension].push(row.name);
     }
   }
   return [...candidates.values()];
@@ -78,29 +98,23 @@ const compareRanks = (a, b) => {
   }
   return 0;
 };
-// Tree paths of the best unpicked candidates for one criterion.
-const pickForCriterion = (
-  candidates,
-  { rank, isEligible = () => true, limit },
-  picked,
-) =>
-  candidates
-    .filter(
-      (candidate) =>
-        !picked.has(candidate.treePath) && isEligible(candidate.shared),
-    )
-    .map((candidate) => ({
-      treePath: candidate.treePath,
-      rank: rank(candidate.shared),
-    }))
-    .filter((candidate) => candidate.rank[0] > 0)
-    .sort(
-      (a, b) =>
-        compareRanks(a.rank, b.rank) || a.treePath.localeCompare(b.treePath),
-    )
+const selectReasons = (shared, reasons) =>
+  Object.fromEntries(reasons.map((key) => [key, shared[key]]));
+// The best unpicked candidates for one criterion: [{ treePath, shared }].
+const pickForCriterion = (candidates, criterion, picked) => {
+  const { rank, isEligible = () => true, limit, reasons } = criterion;
+  return candidates
+    .filter((candidate) => !picked.has(candidate.treePath) && isEligible(candidate.shared))
+    .map((candidate) => ({ candidate, rank: rank(candidate.shared) }))
+    .filter(({ rank }) => rank[0] > 0)
+    .sort((a, b) => compareRanks(a.rank, b.rank) || a.candidate.treePath.localeCompare(b.candidate.treePath))
     .slice(0, limit)
-    .map((candidate) => candidate.treePath);
-// { [criterion id]: [tree paths] } for a title folder; empty if it has no verified TMDB match.
+    .map(({ candidate }) => ({
+      treePath: candidate.treePath,
+      shared: selectReasons(candidate.shared, reasons),
+    }));
+};
+// { [criterion id]: [{ treePath, shared }] } for a title folder; empty if it has no verified TMDB match.
 // isAvailable(treePath) excludes folders no longer in the media tree.
 const getSuggestedPicks = (treePath, isAvailable) => {
   const title = selectFolderTitle.get(treePath);
@@ -110,7 +124,7 @@ const getSuggestedPicks = (treePath, isAvailable) => {
   const picks = {};
   for (const criterion of CRITERIA) {
     picks[criterion.id] = pickForCriterion(candidates, criterion, picked);
-    picks[criterion.id].forEach((pick) => picked.add(pick));
+    picks[criterion.id].forEach((pick) => picked.add(pick.treePath));
   }
   return picks;
 };

@@ -68,6 +68,7 @@ db.exec(
     text TEXT NOT NULL,
     FOREIGN KEY (media_id) REFERENCES media(id)
 );
+  CREATE INDEX IF NOT EXISTS idx_subtitle_cues_media_start ON subtitle_cues(media_id, start_seconds, id);
 
   CREATE TABLE IF NOT EXISTS media_segments (
     media_id TEXT PRIMARY KEY,

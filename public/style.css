@@ -201,3 +201,14 @@ ul.coverList li.fileWrapper {
   flex-wrap: wrap;
   gap: 3vw;
 }
+ul.coverList li.fileWrapper {
+  height: auto;
+  min-height: 330px;
+}
+.sharedDetails {
+  color: #888;
+  padding: 0 0.5em 0.5em;
+}
+.sharedDetails small {
+  display: block;
+}

@@ -215,21 +215,21 @@ app.put("/tmdb/verified", async (req, res) => {
 // --------------------------------[ SUGGESTED PICKS ]-------------------------------//
 app.get("/suggestions", (req, res) => {
   const { path } = req.query;
-  if (typeof path !== "string")
-    return res.status(400).json({ error: "Invalid path" });
+  if (typeof path !== "string") return res.status(400).json({ error: "Invalid path" });
   const isAvailable = (treePath) => Boolean(getTitleFolder(treePath));
-  const toEntries = (treePaths) =>
-    markWatched(
-      req.userId,
-      markFavorites(req.userId, treePaths.map(getTitleFolder)),
-    );
-  const picks = getSuggestedPicks(path, isAvailable);
+  // Folder entries (with favorite / watched marks) plus what each pick shares with this title.
+  const toEntries = (picks) => {
+    const sharedByPath = new Map(picks.map((pick) => [pick.treePath, pick.shared]));
+    const folders = picks.map((pick) => getTitleFolder(pick.treePath));
+    return markWatched(req.userId, markFavorites(req.userId, folders)).map((entry) => ({
+      ...entry,
+      shared: sharedByPath.get(entry.treePath),
+    }));
+  };
+  const picksByCriterion = getSuggestedPicks(path, isAvailable);
   res.json({
     picks: Object.fromEntries(
-      Object.entries(picks).map(([id, treePaths]) => [
-        id,
-        toEntries(treePaths),
-      ]),
+      Object.entries(picksByCriterion).map(([id, picks]) => [id, toEntries(picks)]),
     ),
   });
 });
