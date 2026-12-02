@@ -157,6 +157,27 @@ db.exec(
     FOREIGN KEY (keyword_id) REFERENCES tmdb_keywords(id)
   );
   CREATE INDEX IF NOT EXISTS idx_tmdb_title_keywords_keyword ON tmdb_title_keywords(keyword_id);
+
+  CREATE TABLE IF NOT EXISTS user_lists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    current_media_id TEXT,
+    last_watched_media_id TEXT,
+    UNIQUE (user_id, name),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  );
+  CREATE TABLE IF NOT EXISTS user_list_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    list_id INTEGER NOT NULL,
+    item_type TEXT NOT NULL,
+    tree_path TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    added_at TEXT NOT NULL,
+    UNIQUE (list_id, tree_path),
+    FOREIGN KEY (list_id) REFERENCES user_lists(id) ON DELETE CASCADE
+  );
 `,
 );
 
@@ -208,4 +229,23 @@ if (!hasDetailsVersionColumn) {
     "ALTER TABLE tmdb_titles ADD COLUMN details_version INTEGER NOT NULL DEFAULT 1",
   );
 }
+
+// Upgrade databases created during Watch List development, if any.
+const listColumns = new Set(db.pragma("table_info(user_lists)").map(({ name }) => name));
+const mediaStateColumns = new Set(db.pragma("table_info(user_media_state)").map(({ name }) => name));
+db.transaction(() => {
+  if (!listColumns.has("current_media_id")) {
+    db.exec("ALTER TABLE user_lists ADD COLUMN current_media_id TEXT");
+  }
+  if (!listColumns.has("last_watched_media_id")) {
+    db.exec("ALTER TABLE user_lists ADD COLUMN last_watched_media_id TEXT");
+  }
+  for (const column of ["pinned_media_id", "pinned_at"]) {
+    if (listColumns.has(column)) db.exec(`ALTER TABLE user_lists DROP COLUMN ${column}`);
+  }
+  if (mediaStateColumns.has("finished")) {
+    db.exec("ALTER TABLE user_media_state DROP COLUMN finished");
+  }
+})();
+
 export default db;

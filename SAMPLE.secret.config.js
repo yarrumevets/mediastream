@@ -17,5 +17,6 @@ const secretConfig = {
     },
   ],
   tvSections, // explicitly expor
+  listSections: { movie: ["movies"] }, // list item type → sections it can be added from.
 };
 export default secretConfig;

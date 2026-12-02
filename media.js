@@ -164,11 +164,15 @@ const listVideosInOrder = (nodes) =>
       return isPlayableVideo(node) ? [node] : [];
     });
 
-// Returns the media IDs of every playable video at or under the given tree path. (for identifying watched folders)
-const getDescendantVideoIds = (treePath) => {
+// Returns every playable video at or under the given tree path, in playback order.
+const getDescendantVideos = (treePath) => {
   const node = findNode(treePath);
-  return node ? listVideosInOrder([node]).map((video) => video.id) : []; // unnecessary sort here by using listvideosinorder. @todo: break it into 2 helpers?
+  return node ? listVideosInOrder([node]) : [];
 };
+
+// Returns their media IDs. (for identifying watched folders)
+const getDescendantVideoIds = (treePath) =>
+  getDescendantVideos(treePath).map((video) => video.id);
 
 // Returns the video that follows the given tree path, wrapping from the last video
 // back to the first. Returns null if the path is not a playable video.
@@ -266,6 +270,7 @@ export {
   getFilePath,
   findNodeById,
   getNextVideo,
+  getDescendantVideos,
   getDescendantVideoIds,
   getVideoDuration,
   isTitleFolder,

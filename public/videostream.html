@@ -13,6 +13,12 @@
       </h1>
     </a>
     <h2 id="videoTitle"></h2>
+    <div id="playlistBanner" hidden>
+      📋 Watch List
+      <button id="exitPlaylistButton" type="button" title="Exit Watch List">
+        ✕
+      </button>
+    </div>
     <video id="videoPlayer" controls>
       Your browser does not support the video tag.
     </video>
@@ -41,6 +47,7 @@
     <!-- yarn add hls.js , then copied into public -->
     <script src="/hls.min.js"></script>
     <script src="/videoSource.js"></script>
+    <script src="/playlistMode.js"></script>
     <script>
       const getBaseUrl = () => {
         return `${window.location.origin}${window.location.pathname
@@ -132,13 +139,17 @@
           titleFolderOf(treePath) === titleFolderOf(videoUrl)
             ? { player: "hls" }
             : {};
-        // Helper - build the player URL for a video ({ treePath, name, mediaId }), plus any extra flags.
-        const videoPageUrl = ({ treePath, name, mediaId }, flags = {}) => {
+        // Helper - build the player URL for a video ({ treePath, name, mediaId, listId? }), plus any extra flags.
+        const videoPageUrl = (
+          { treePath, name, mediaId, listId },
+          flags = {},
+        ) => {
           const params = new URLSearchParams({
             path: treePath,
             name,
             id: mediaId,
             autoplay: 1,
+            ...(listId && { list: listId }),
             ...playbackModeFlags(treePath),
             ...flags,
           });
@@ -200,7 +211,10 @@
               position: videoPlayer.currentTime,
               controlSeq: lastSeq,
             });
+
             const state = await res.json();
+            if (!state) return;
+            if (state.mediaId === videoId) playlist.sync(state.listId);
             if (state.seq > lastSeq) {
               lastSeq = state.seq;
 
@@ -231,16 +245,41 @@
         // ---------------- Next Video / Auto Advance ----------------
         const AUTO_ADVANCE_STORAGE_KEY = "autoAdvance"; // Local to this browser; not synced.
 
+        const fetchNextVideo = async () => {
+          const query = new URLSearchParams({ path: decodedVideoUrl });
+          const listId = playlist.getListId();
+          if (listId) query.set("listId", listId);
+          const res = await fetch(`/next-video?${query}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const { video } = await res.json();
+          return video;
+        };
+        const playlist = PlaylistMode.create({
+          banner: document.getElementById("playlistBanner"),
+          exitButton: document.getElementById("exitPlaylistButton"),
+          initialListId: Number(url.searchParams.get("list")) || null,
+          onExit: async (listId, endOfList) => {
+            const res = await postJson("/exit-list", { listId, endOfList });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          },
+        });
+        let advancing = false;
         const playNextVideo = async () => {
+          if (advancing) return;
+          advancing = true;
           try {
-            const query = new URLSearchParams({ path: decodedVideoUrl });
-            const res = await fetch(`/next-video?${query}`);
-            const { video } = await res.json();
+            const listId = playlist.getListId();
+            const video = await fetchNextVideo();
+            if (listId !== playlist.getListId()) return;
+            if (listId && !video?.listId) await playlist.exit(true);
             if (video) window.location.assign(videoPageUrl(video, {}));
           } catch (err) {
             console.error("Next Video Error: ", err);
+          } finally {
+            advancing = false;
           }
         };
+
         nextButton.addEventListener("click", playNextVideo);
         videoPlayer.addEventListener("ended", () => {
           if (autoAdvanceToggle.checked) playNextVideo();
@@ -271,7 +310,8 @@
         // Initialize
         const init = async () => {
           // Broadcast the current/new video if not joining.
-          if (!join) await postJson("/select-video", {});
+          if (!join)
+            await postJson("/select-video", { listId: playlist.getListId() });
 
           // Check for persisted playback position.
           const res = await fetch(`/progress?mediaId=${videoId}`);

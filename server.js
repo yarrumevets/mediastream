@@ -31,7 +31,21 @@ import {
   selectVideo,
   startPlaybackPersistence,
   getWatchedTreePaths,
+  exitPlaybackList,
 } from "./playback.js";
+
+import {
+  MOVE_OFFSETS,
+  resolveList,
+  markListed,
+  addItem,
+  moveItem,
+  removeItem,
+  getListEntries,
+  getNextInList,
+  clearListPosition,
+  setCurrentVideo,
+} from "./lists.js";
 
 import { streamVideo, clearStreamCache } from "./stream.js";
 import { markFavorites, getFavoriteFolders, setFavorite } from "./favorites.js";
@@ -81,9 +95,9 @@ app.use(express.static("public"));
 
 app.get("/dirtree", (req, res) => {
   const contents = getDirContents(req.query.path);
-  const files = markWatched(
+  const files = markListed(
     req.userId,
-    markFavorites(req.userId, contents.files),
+    markWatched(req.userId, markFavorites(req.userId, contents.files)),
   );
   res.json({ ...contents, files });
 });
@@ -97,7 +111,12 @@ app.get("/file", (req, res) => {
 app.get("/stream", streamVideo);
 
 app.get("/next-video", (req, res) => {
-  res.json({ video: getNextVideo(req.query.path) });
+  const { path, listId } = req.query;
+  const list = listId ? resolveList(req.userId, listId) : null;
+  // Outside a list, or at its end, fall back to library order.
+  const video =
+    (list && getNextInList(list, path)) ?? getNextVideo(path);
+  res.json({ video });
 });
 
 app.get("/subtitles", (req, res) => {
@@ -112,9 +131,27 @@ app.get("/segments", (req, res) => {
 // -------------------------------[ PLAYBACK ]----------------------------------//
 
 app.post("/select-video", (req, res) => {
-  const { mediaId, path, name } = req.body;
-  selectVideo(req.userId, mediaId, path, name);
+  const { mediaId, path, name, listId } = req.body;
+  const list = listId ? resolveList(req.userId, listId) : null;
+  const validList = list && setCurrentVideo(list, mediaId, path);
+  selectVideo(req.userId, mediaId, path, name, validList ? list.id : null);
   clearStreamCache(getWatchedTreePaths()); // After selectVideo, so the new video's cache is kept.
+  res.json({ ok: true });
+});
+
+app.post("/exit-list", (req, res) => {
+  const { mediaId, path, listId, endOfList } = req.body;
+  const list = listId ? resolveList(req.userId, listId) : null;
+  if (!list) return res.sendStatus(404);
+  if (endOfList && getNextInList(list, path)) {
+    return res.sendStatus(409);
+  }
+  if (!exitPlaybackList(req.userId, mediaId, list.id)) {
+    return res.sendStatus(409);
+  }
+  if (endOfList) {
+    clearListPosition(list, mediaId);
+  }
   res.json({ ok: true });
 });
 
@@ -232,6 +269,41 @@ app.get("/suggestions", (req, res) => {
       Object.entries(picksByCriterion).map(([id, picks]) => [id, toEntries(picks)]),
     ),
   });
+});
+
+// --------------------------------[ LISTS ]-------------------------------//
+app.param("listId", (req, res, next, listId) => {
+  req.list = resolveList(req.userId, listId);
+  if (!req.list) return res.sendStatus(404);
+  next();
+});
+
+app.get("/lists/:listId", (req, res) => {
+  const entries = getListEntries(req.list);
+  res.json({
+    id: req.list.id,
+    name: req.list.name,
+    items: markWatched(req.userId, markFavorites(req.userId, entries)),
+  });
+});
+
+app.post("/lists/:listId/items", (req, res) => {
+  const { path } = req.body;
+  const ok = typeof path === "string" && addItem(req.list, path);
+  res.status(ok ? 200 : 400).json({ ok });
+});
+
+app.patch("/lists/:listId/items/:itemId", (req, res) => {
+  const { direction } = req.body;
+  const ok =
+    Object.hasOwn(MOVE_OFFSETS, direction) &&
+    moveItem(req.list, Number(req.params.itemId), direction);
+  res.status(ok ? 200 : 400).json({ ok });
+});
+
+app.delete("/lists/:listId/items/:itemId", (req, res) => {
+  const ok = removeItem(req.list, Number(req.params.itemId));
+  res.status(ok ? 200 : 404).json({ ok });
 });
 
 // --------------------------------[ SUBTITLE SEARCH ]-------------------------------//

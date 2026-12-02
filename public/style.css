@@ -212,3 +212,37 @@ ul.coverList li.fileWrapper {
 .sharedDetails small {
   display: block;
 }
+
+/* ----------------------[ LISTS ]-----------------------  */
+#watchListLink {
+  display: inline-block;
+  margin: 0 0 1em 1em;
+}
+#watchList {
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+}
+#watchList .isCurrent {
+  outline: 6px solid #2ecc71;
+}
+.listBadge {
+  color: #333;
+  font-weight: bold;
+}
+.listAddButton {
+  margin-left: 0.4em;
+  cursor: pointer;
+}
+.listAddButton[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.moviesLink {
+  display: inline-block;
+  margin: 1em;
+}
+#playlistBanner {
+  color: #eee;
+  margin-bottom: 0.5em;
+}

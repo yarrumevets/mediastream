@@ -81,7 +81,7 @@ const newPlaybackState = (mediaId, treePath, name, position, duration) => ({
 });
 
 // Explicitly select a video, creating its state if necessary.
-const selectVideo = (userId, mediaId, treePath, name) => {
+const selectVideo = (userId, mediaId, treePath, name, listId = null) => {
   let state = activePlaybackState.get(userId);
   if (!state || state.mediaId !== mediaId) {
     // video has changed.
@@ -116,6 +116,8 @@ const selectVideo = (userId, mediaId, treePath, name) => {
   }
   state.treePath = treePath;
   state.name = name;
+  state.listId = listId;
+  state.listWatchRecorded = false;
   return state;
 };
 
@@ -184,6 +186,17 @@ const saveProgress = (userId, mediaId, position, controlSeq) => {
   if (state.mediaId === mediaId && controlSeq === state.controlSeq) {
     // Track how much has played.
     if (!state.paused) {
+      const delta = position - state.position;
+      if (
+        state.listId && !state.listWatchRecorded &&
+        delta > 0 && delta <= ((now - state.updatedAt) / 1000) * 2 + 0.5
+      ) {
+        db.prepare(`
+          UPDATE user_lists SET last_watched_media_id = ?
+          WHERE id = ? AND user_id = ? AND current_media_id = ?
+        `).run(mediaId, state.listId, userId, mediaId);
+        state.listWatchRecorded = true;
+      }
       recordPlayback(
         state.watch,
         state.position,
@@ -201,6 +214,7 @@ const saveProgress = (userId, mediaId, position, controlSeq) => {
     mediaId: state.mediaId,
     treePath: state.treePath,
     name: state.name,
+    listId: state.listId,
   };
 };
 
@@ -221,6 +235,14 @@ const updatePlaybackControl = (
     updatedAt: Date.now(),
   });
   return state.controlSeq; // Only the init function in video.html needs this returned.
+};
+
+// Leave playlist mode without changing the saved playlist position.
+const exitPlaybackList = (userId, mediaId, listId) => {
+  const state = getPlaybackState(userId, mediaId);
+  if (!state || state.listId !== listId) return false;
+  state.listId = null;
+  return true;
 };
 
 // Returns the CURRENT video being watched.
@@ -245,4 +267,5 @@ export {
   selectVideo,
   startPlaybackPersistence,
   getWatchedTreePaths,
+  exitPlaybackList,
 };

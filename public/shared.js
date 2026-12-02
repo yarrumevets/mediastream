@@ -134,3 +134,45 @@ const createWatchIcon = (status) => {
   icon.textContent = WATCH_ICONS[status];
   return icon;
 };
+
+// Request against the /lists API.
+const listRequest = async (endpoint, method = "GET", body) => {
+  const res = await fetch(`/lists${endpoint}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+};
+
+// Plus button beside a title; dimmed once the title is in the Watch List.
+const createAddToListButton = (treePath, isListed) => {
+  const elButton = document.createElement("button");
+  elButton.type = "button";
+  elButton.classList.add("listAddButton");
+  elButton.textContent = "➕";
+
+  const render = () => {
+    elButton.setAttribute("aria-disabled", String(isListed));
+    elButton.title = isListed ? "In Watch List" : "Add to Watch List";
+  };
+
+  elButton.addEventListener("click", async (e) => {
+    // The button sits inside the folder link.
+    e.preventDefault();
+    e.stopPropagation();
+    if (isListed) return;
+    try {
+      await listRequest("/default/items", "POST", { path: treePath });
+      isListed = true;
+      render();
+    } catch (err) {
+      console.error("Failed to add to list: ", err);
+      alert("Could not add to the Watch List. Please try again.");
+    }
+  });
+
+  render();
+  return elButton;
+};

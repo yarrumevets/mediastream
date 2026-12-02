@@ -98,6 +98,11 @@ const buildDirLink = (f, isRoot) => {
     if (typeof f.favorite === "boolean") {
       elListItem.appendChild(createFavoriteButton(f.treePath, f.favorite));
     }
+    if (typeof f.listed === "boolean") {
+      elListItem
+        .querySelector("p")
+        .append(createAddToListButton(f.treePath, f.listed));
+    }
   } else {
     if (checkIsCoverImage(f.name)) {
       // Cover image.
