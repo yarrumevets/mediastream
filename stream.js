@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { getFilePath, getVideoDuration } from "./media.js";
 
-const resolution = 480; // 720, 480, etc.
+const QUALITY_HEIGHTS = { "480p": 480, "720p": 720 };
+const DEFAULT_QUALITY = "480p";
 
 let activeTreePaths = null; // for cache cleanup
 
@@ -75,10 +76,9 @@ const removeIfUnused = (state) => {
 export const clearStreamCache = (keepTreePaths) => {
   const keep = new Set(keepTreePaths);
   activeTreePaths = keep;
-  for (const [filePath, state] of cache) {
+  for (const [cacheKey, state] of cache) {
     if (keep.has(state.treePath)) continue;
-
-    cache.delete(filePath);
+    cache.delete(cacheKey);
     state.retired = true;
     cancelTranscodes(state);
     removeIfUnused(state);
@@ -88,7 +88,7 @@ export const clearStreamCache = (keepTreePaths) => {
 // --------------------------------------------
 
 const transcodeSegment = (filePath, index, state) => {
-  const { duration, dir, processes } = state;
+  const { duration, dir, height, processes } = state;
   const target = path.join(dir, `${index}.ts`);
   if (fs.existsSync(target)) return Promise.resolve(target);
 
@@ -120,7 +120,7 @@ const transcodeSegment = (filePath, index, state) => {
       "-pix_fmt",
       "yuv420p",
       "-vf",
-      `scale=-2:${resolution}`,
+      `scale=-2:${height}`,
       "-force_key_frames",
       "0",
       "-c:a",
@@ -171,9 +171,14 @@ const transcodeSegment = (filePath, index, state) => {
 
 export const streamVideo = async (req, res) => {
   const treePath = req.query.path;
-  if (typeof treePath !== "string") return res.sendStatus(400);
+  const quality = req.query.quality ?? DEFAULT_QUALITY;
+  if (
+    typeof treePath !== "string" ||
+    !Object.hasOwn(QUALITY_HEIGHTS, quality)
+  ) {
+    return res.sendStatus(400);
+  }
 
-  //
   if (activeTreePaths && !activeTreePaths.has(treePath)) {
     return res.sendStatus(409);
   }
@@ -182,14 +187,15 @@ export const streamVideo = async (req, res) => {
   if (!filePath) return res.sendStatus(404);
 
   try {
-    if (!cache.has(filePath)) {
+    const cacheKey = `${quality}:${filePath}`; // Each quality has its own segments.
+    if (!cache.has(cacheKey)) {
       const duration = getVideoDuration(treePath);
       const dir = fs.mkdtempSync(path.join(cacheDir, CACHE_DIR_PREFIX));
-
-      cache.set(filePath, {
+      cache.set(cacheKey, {
         treePath,
         duration,
         dir,
+        height: QUALITY_HEIGHTS[quality],
         segments: new Map(),
         leases: 0, // safe cache cleanup
         retired: false, // safe cache cleanup
@@ -197,8 +203,7 @@ export const streamVideo = async (req, res) => {
         transcodeTimes: [], // track time to transcode sequences. (Note: existing segments will have near-zero time, throwing off averages.)
       });
     }
-
-    const state = cache.get(filePath);
+    const state = cache.get(cacheKey);
     res.on("close", acquireLease(state)); // Held until the response is finished or aborted.
     const { duration, dir, segments } = state;
     const count = Math.ceil(duration / SEGMENT_SECONDS);
@@ -223,7 +228,7 @@ export const streamVideo = async (req, res) => {
 
         playlist.push(
           `#EXTINF:${length.toFixed(3)},`,
-          `/stream?path=${encodeURIComponent(treePath)}&segment=${i}`,
+          `/stream?path=${encodeURIComponent(treePath)}&quality=${quality}&segment=${i}`,
         );
       }
 

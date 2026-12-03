@@ -1,13 +1,14 @@
 // Plays a video natively when the browser can, falling back to HLS streaming when it can't.
 (() => {
+  const DEFAULT_QUALITY = "480p";
   const MODE_INFO = {
     native: { icon: "\u{1F7E2}", label: "Native" },
     hls: { icon: "\u{1F535}", label: "HLS" },
   };
   // Attaches the HLS stream (hls.js, or the browser's own HLS support). Returns the hls.js instance, if any.
-  const attachHls = (videoPlayer, streamUrl) => {
+  const attachHls = (videoPlayer, streamUrl, startPosition = -1) => {
     if (window.Hls?.isSupported()) {
-      const hls = new Hls();
+      const hls = new Hls({ startPosition }); // Avoids transcoding from the start when resuming.
       hls.on(Hls.Events.ERROR, (_, data) => {
         console.error("HLS error:", data);
       });
@@ -32,6 +33,8 @@
     let mode = null;
     let hls = null;
     let autoFallback = initialMode === "native"; // Off once HLS is in use or a mode is chosen manually.
+    let quality = DEFAULT_QUALITY; // Never stored, so every page load starts at the default.
+    let pendingResume = null; // { position, paused } while a swapped source is loading.
     const detach = () => {
       hls?.destroy();
       hls = null;
@@ -40,22 +43,41 @@
     const load = (nextMode) => {
       detach();
       mode = nextMode;
-      if (mode === "hls") hls = attachHls(videoPlayer, streamUrl);
-      else videoPlayer.src = fileUrl;
-      onModeChange(mode);
+      if (mode === "hls") {
+        const qualityUrl = `${streamUrl}&quality=${quality}`;
+        hls = attachHls(videoPlayer, qualityUrl, pendingResume?.position);
+      } else {
+        videoPlayer.src = fileUrl;
+      }
+      onModeChange(mode, pendingResume !== null);
     };
-    // Swaps sources mid-playback, keeping position and play / pause.
-    const switchTo = (nextMode) => {
-      if (nextMode === mode) return;
-      const { currentTime, paused } = videoPlayer;
-      videoPlayer.addEventListener(
-        "loadedmetadata",
-        () => restoreState(currentTime, paused),
-        { once: true },
-      );
 
+    // Reloads the source mid-playback, keeping position and play / pause.
+    const reload = (nextMode) => {
+      pendingResume = {
+        position: videoPlayer.currentTime,
+        paused: videoPlayer.paused,
+      };
       load(nextMode);
     };
+
+    const switchTo = (nextMode) => {
+      if (nextMode !== mode) reload(nextMode);
+    };
+
+    const setQuality = (nextQuality) => {
+      if (nextQuality === quality) return;
+      quality = nextQuality;
+      if (mode === "hls") reload(mode);
+    };
+
+    videoPlayer.addEventListener("loadedmetadata", () => {
+      if (!pendingResume) return;
+      const { position, paused } = pendingResume;
+      pendingResume = null;
+      restoreState(position, paused);
+      onModeChange(mode, false);
+    });
 
     const fallBackToHls = () => {
       if (!autoFallback || mode !== "native") return;
@@ -75,7 +97,9 @@
         autoFallback = false;
         switchTo(mode === "native" ? "hls" : "native");
       },
+      setQuality,
+      isSwitching: () => pendingResume !== null,
     };
   };
-  window.VideoSource = { MODE_INFO, create };
+  window.VideoSource = { MODE_INFO, DEFAULT_QUALITY, create };
 })();

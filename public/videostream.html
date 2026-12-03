@@ -35,6 +35,13 @@
         Auto advance
       </label>
       <button id="playbackModeButton" type="button">&#x1F535; Use HLS</button>
+      <label>
+        Stream quality
+        <select id="qualitySelect" autocomplete="off">
+          <option value="480p" selected>480p</option>
+          <option value="720p">720p</option>
+        </select>
+      </label>
     </div>
 
     <!-- SCRIPTS -->
@@ -173,8 +180,11 @@
         const playbackModeIcon = document.getElementById("playbackModeIcon");
         const playbackModeButton =
           document.getElementById("playbackModeButton");
+        const qualitySelect = document.getElementById("qualitySelect");
         const { MODE_INFO } = VideoSource;
-        const renderPlaybackMode = (mode) => {
+        const renderPlaybackMode = (mode, switching = false) => {
+          playbackModeButton.disabled = switching;
+          qualitySelect.disabled = switching || mode !== "hls";
           const otherMode = mode === "native" ? "hls" : "native";
           playbackModeIcon.textContent = MODE_INFO[mode].icon;
           playbackModeIcon.title = `Playing via ${MODE_INFO[mode].label}`;
@@ -190,9 +200,20 @@
         });
         playbackModeButton.addEventListener("click", videoSource.toggle);
 
+        qualitySelect.addEventListener("change", () =>
+          videoSource.setQuality(qualitySelect.value),
+        );
+        // Revisiting through the back/forward cache also returns to the default.
+        window.addEventListener("pageshow", (e) => {
+          if (!e.persisted) return;
+          qualitySelect.value = VideoSource.DEFAULT_QUALITY;
+          videoSource.setQuality(VideoSource.DEFAULT_QUALITY);
+        });
+
         // Broadcase this client's play / pause / seek, and ignore
         const sendControl = (paused) => {
-          if (Date.now() < ignoreLocalEventsUntil) return;
+          if (videoSource.isSwitching() || Date.now() < ignoreLocalEventsUntil)
+            return;
           postJson("/control", {
             clientId,
             paused,
@@ -203,7 +224,7 @@
         // HEARTBEAT 💗💗💗💗💗💗💗💗💗💗💗💗💗💗💗💗💗💗
         let pending = false; // ensures there are no overlapping requests. prev request must finish before next.
         const heartbeat = async () => {
-          if (!videoId || pending) return;
+          if (!videoId || pending || videoSource.isSwitching()) return;
           pending = true;
           try {
             // Pass the position as well as the last control sequence so the server can distinguish from stale heartbeats.
