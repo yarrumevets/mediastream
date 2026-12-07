@@ -57,15 +57,17 @@ const createCrossfadeImage = (initialSrc, { fadeMs }) => {
   return { element: elWrapper, showInstantly, fadeTo };
 };
 
-// Cycles a crossfade image through `sources`: holds each image for holdMs, then fades to the next.
-// Stopping returns to the first image.
+// Cycles a crossfade image through `sources`: holds each image, then fades to the next.
+// holdMs: a number, or a function returning one (called before every change).
+// Pausing keeps the current image; stopping returns to the first image.
 const createSlideshow = (crossfadeImage, sources, { holdMs }) => {
+  const getHoldMs = typeof holdMs === "function" ? holdMs : () => holdMs;
   let index = 0;
   let runId = 0; // Bumped on start / stop so pending work from an earlier run is dropped.
   let timerId = null;
 
   const scheduleNext = (id) => {
-    timerId = setTimeout(() => showNext(id), holdMs);
+    timerId = setTimeout(() => showNext(id), getHoldMs());
   };
 
   const showNext = async (id) => {
@@ -87,13 +89,15 @@ const createSlideshow = (crossfadeImage, sources, { holdMs }) => {
     scheduleNext(runId);
   };
 
-  const stop = () => {
+  const pause = () => {
     runId += 1;
     clearTimeout(timerId);
+  };
+  const stop = () => {
+    pause();
     if (index === 0) return;
     index = 0;
     crossfadeImage.fadeTo(sources[0]);
   };
-
-  return { start, stop };
+  return { start, pause, stop };
 };

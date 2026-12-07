@@ -95,6 +95,14 @@ const buildDirLink = (f, isRoot) => {
   } else if (f.isDir) {
     createElListItem();
     elListItem.appendChild(createFolderElement(f));
+    if (f.hasPreview) {
+      HoverPreview.attach(
+        elListItem,
+        elListItem.querySelector(".coverPic"),
+        f.treePath,
+      );
+    }
+
     if (typeof f.favorite === "boolean") {
       elListItem.appendChild(createFavoriteButton(f.treePath, f.favorite));
     }

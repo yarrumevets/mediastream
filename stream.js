@@ -3,8 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getFilePath, getVideoDuration } from "./media.js";
-
-const QUALITY_HEIGHTS = { "480p": 480, "720p": 720 };
+import {
+  QUALITY_HEIGHTS,
+  videoEncodeArgs,
+  audioEncodeArgs,
+} from "./transcodeProfile.js";
 const DEFAULT_QUALITY = "480p";
 
 let activeTreePaths = null; // for cache cleanup
@@ -111,24 +114,10 @@ const transcodeSegment = (filePath, index, state) => {
       "0:v:0",
       "-map",
       "0:a:0?",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-profile:v",
-      "main",
-      "-pix_fmt",
-      "yuv420p",
-      "-vf",
-      `scale=-2:${height}`,
+      ...videoEncodeArgs(height),
       "-force_key_frames",
       "0",
-      "-c:a",
-      "aac",
-      "-ac",
-      "2",
-      "-ar",
-      "48000",
+      ...audioEncodeArgs,
       "-f",
       "mpegts",
       "-y",

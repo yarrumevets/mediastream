@@ -1,7 +1,9 @@
 // Helpers shared by the browse page (main.js) and the favorites page (favoritesPage.js).
 const PLACEHOLDER_COVER_SRC = "/images/placeholder.jpg";
 const COVER_FADE_MS = 500;
-const COVER_HOLD_MS = 1000;
+// Each cover image is held for a new random time in this range. (replaces COVER_HOLD_MS)
+const COVER_HOLD_MIN_MS = 4000;
+const COVER_HOLD_MAX_MS = 6000;
 const checkIsJpg = (fname) => /\.jpg$/i.test(fname);
 const fileUrl = (treePath) => `/file?path=${encodeURIComponent(treePath)}`;
 
@@ -86,25 +88,55 @@ const getCoverSlideshowSources = (folder, cover) => {
   return [cover, ...otherImages].map((c) => fileUrl(c.treePath));
 };
 
-// While hovered, cycles through the sources (only if there is more than one).
-const addHoverSlideshow = (crossfadeImage, sources) => {
-  if (sources.length < 2) return;
-  const slideshow = createSlideshow(crossfadeImage, sources, {
-    holdMs: COVER_HOLD_MS,
-  });
-  crossfadeImage.element.addEventListener("mouseenter", slideshow.start);
-  crossfadeImage.element.addEventListener("mouseleave", slideshow.stop);
+const randomBetween = (min, max) => min + Math.random() * (max - min);
+// Calls onChange(isVisible) whenever the element moves onto / off the screen.
+// One observer is shared by every watched element.
 
-  // start if its already hovered.
-  if (crossfadeImage.element.parentElement?.matches(":hover")) {
-    console.log("par hov!");
-    slideshow.start();
+const visibilityCallbacks = new Map();
+
+const visibilityObserver = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    visibilityCallbacks.get(entry.target)?.(entry.isIntersecting);
   }
-  // start if its already hovered.
-  if (crossfadeImage.element?.matches(":hover")) {
-    console.log("does hov!");
-    slideshow.start();
+});
+
+const watchVisibility = (element, onChange) => {
+  if (!element.isConnected) return;
+  visibilityCallbacks.set(element, onChange);
+  visibilityObserver.observe(element);
+};
+
+const removalObserver = new MutationObserver(() => {
+  for (const [element, onChange] of visibilityCallbacks) {
+    if (!element.isConnected) {
+      onChange(false);
+      visibilityObserver.unobserve(element);
+      visibilityCallbacks.delete(element);
+    }
   }
+});
+
+removalObserver.observe(document.documentElement, {
+  childList: true,
+  subtree: true,
+});
+
+const addCoverCarousel = (crossfadeImage, sources) => {
+  if (sources.length < 2) return;
+  const element = crossfadeImage.element;
+  const carousel = createSlideshow(crossfadeImage, sources, {
+    holdMs: () => randomBetween(COVER_HOLD_MIN_MS, COVER_HOLD_MAX_MS),
+  });
+  let isVisible = false;
+  const update = () => {
+    const previewPlaying = element.querySelector(".hoverPreview.isPlaying");
+    isVisible && !previewPlaying ? carousel.start() : carousel.pause();
+  };
+  element.addEventListener("previewchange", update);
+  watchVisibility(element, (visible) => {
+    isVisible = visible;
+    update();
+  });
 };
 
 // Placeholder right away, replaced by the folder's cover once it loads.
@@ -119,7 +151,7 @@ const createCoverImage = (folder) => {
   preloadImage(coverSrc)
     .then(() => {
       coverImage.showInstantly(coverSrc);
-      addHoverSlideshow(coverImage, getCoverSlideshowSources(folder, cover));
+      addCoverCarousel(coverImage, getCoverSlideshowSources(folder, cover));
     })
     .catch((err) => console.error("Failed to load cover: ", err));
   return coverImage.element;

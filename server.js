@@ -52,6 +52,7 @@ import { markFavorites, getFavoriteFolders, setFavorite } from "./favorites.js";
 import { markWatched } from "./watched.js";
 import { getSegments } from "./segments.js";
 import { normalizeSearchQuery, searchSubtitles } from "./subtitleSearch.js";
+import { markPreviews, getPreviewClipPath } from "./previews.js";
 
 await initMedia(); // @TODO - refactor - this is probably a useless function and should just be moved here so the server can dictate which init calls are made.
 startPlaybackPersistence();
@@ -95,9 +96,11 @@ app.use(express.static("public"));
 
 app.get("/dirtree", (req, res) => {
   const contents = getDirContents(req.query.path);
-  const files = markListed(
-    req.userId,
-    markWatched(req.userId, markFavorites(req.userId, contents.files)),
+  const files = markPreviews(
+    markListed(
+      req.userId,
+      markWatched(req.userId, markFavorites(req.userId, contents.files)),
+    ),
   );
   res.json({ ...contents, files });
 });
@@ -109,13 +112,18 @@ app.get("/file", (req, res) => {
 });
 
 app.get("/stream", streamVideo);
+app.get("/preview", (req, res) => {
+  const { path } = req.query;
+  const clipPath = typeof path === "string" ? getPreviewClipPath(path) : null;
+  if (!clipPath) return res.sendStatus(404);
+  res.sendFile(clipPath);
+});
 
 app.get("/next-video", (req, res) => {
   const { path, listId } = req.query;
   const list = listId ? resolveList(req.userId, listId) : null;
   // Outside a list, or at its end, fall back to library order.
-  const video =
-    (list && getNextInList(list, path)) ?? getNextVideo(path);
+  const video = (list && getNextInList(list, path)) ?? getNextVideo(path);
   res.json({ video });
 });
 
@@ -252,13 +260,18 @@ app.put("/tmdb/verified", async (req, res) => {
 // --------------------------------[ SUGGESTED PICKS ]-------------------------------//
 app.get("/suggestions", (req, res) => {
   const { path } = req.query;
-  if (typeof path !== "string") return res.status(400).json({ error: "Invalid path" });
+  if (typeof path !== "string")
+    return res.status(400).json({ error: "Invalid path" });
   const isAvailable = (treePath) => Boolean(getTitleFolder(treePath));
   // Folder entries (with favorite / watched marks) plus what each pick shares with this title.
   const toEntries = (picks) => {
-    const sharedByPath = new Map(picks.map((pick) => [pick.treePath, pick.shared]));
+    const sharedByPath = new Map(
+      picks.map((pick) => [pick.treePath, pick.shared]),
+    );
     const folders = picks.map((pick) => getTitleFolder(pick.treePath));
-    return markWatched(req.userId, markFavorites(req.userId, folders)).map((entry) => ({
+    return markPreviews(
+      markWatched(req.userId, markFavorites(req.userId, folders)),
+    ).map((entry) => ({
       ...entry,
       shared: sharedByPath.get(entry.treePath),
     }));
@@ -266,7 +279,10 @@ app.get("/suggestions", (req, res) => {
   const picksByCriterion = getSuggestedPicks(path, isAvailable);
   res.json({
     picks: Object.fromEntries(
-      Object.entries(picksByCriterion).map(([id, picks]) => [id, toEntries(picks)]),
+      Object.entries(picksByCriterion).map(([id, picks]) => [
+        id,
+        toEntries(picks),
+      ]),
     ),
   });
 });

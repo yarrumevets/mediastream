@@ -18,5 +18,8 @@ const secretConfig = {
   ],
   tvSections, // explicitly expor
   listSections: { movie: ["movies"] }, // list item type → sections it can be added from.
+
+  // Preview stuff
+  previewClipsDir: "/Volumes/MyDrive/mediastream/previewClips", // hover preview clips; outside the app folder and all section roots.
 };
 export default secretConfig;

@@ -246,3 +246,17 @@ ul.coverList li.fileWrapper {
   color: #eee;
   margin-bottom: 0.5em;
 }
+
+/* ----------------------[ HOVER PREVIEW ]-----------------------  */
+.hoverPreview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none; /* Clicks go to the folder link underneath. */
+  opacity: 0;
+}
+.hoverPreview.isPlaying {
+  opacity: 1;
+}
