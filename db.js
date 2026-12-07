@@ -1,6 +1,12 @@
 import Database from "better-sqlite3";
 
 const db = new Database("media.db");
+// Subtitle cues are now stored per subtitle file instead of per video. Cues in the older format
+// are dropped before the schema below is applied; updateSubtitles.js rebuilds them.
+const hasLegacySubtitleCues = db
+  .pragma("table_info(subtitle_cues)")
+  .some((column) => column.name === "media_id");
+if (hasLegacySubtitleCues) db.exec("DROP TABLE subtitle_cues");
 
 // Store dates with: new Date().toISOString(), ex: 2026-09-30T01:42:15.123Z ,
 // Booleans 0 / 1 (ex: watched )
@@ -61,14 +67,24 @@ db.exec(
     tree_path TEXT NOT NULL,
     FOREIGN KEY (media_id) REFERENCES media(id)
   );
-  CREATE TABLE IF NOT EXISTS subtitle_cues (
+
+
+  CREATE TABLE IF NOT EXISTS subtitle_files (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     media_id TEXT NOT NULL,
+    tree_path TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'und', -- BCP 47 tag, 'und' = undetermined
+    FOREIGN KEY (media_id) REFERENCES media(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_subtitle_files_language ON subtitle_files(language);
+  CREATE TABLE IF NOT EXISTS subtitle_cues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subtitle_file_id INTEGER NOT NULL,
     start_seconds REAL NOT NULL,
     text TEXT NOT NULL,
-    FOREIGN KEY (media_id) REFERENCES media(id)
-);
-  CREATE INDEX IF NOT EXISTS idx_subtitle_cues_media_start ON subtitle_cues(media_id, start_seconds, id);
+    FOREIGN KEY (subtitle_file_id) REFERENCES subtitle_files(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_subtitle_cues_file_start ON subtitle_cues(subtitle_file_id, start_seconds, id);
 
   CREATE TABLE IF NOT EXISTS media_segments (
     media_id TEXT PRIMARY KEY,
@@ -231,8 +247,12 @@ if (!hasDetailsVersionColumn) {
 }
 
 // Upgrade databases created during Watch List development, if any.
-const listColumns = new Set(db.pragma("table_info(user_lists)").map(({ name }) => name));
-const mediaStateColumns = new Set(db.pragma("table_info(user_media_state)").map(({ name }) => name));
+const listColumns = new Set(
+  db.pragma("table_info(user_lists)").map(({ name }) => name),
+);
+const mediaStateColumns = new Set(
+  db.pragma("table_info(user_media_state)").map(({ name }) => name),
+);
 db.transaction(() => {
   if (!listColumns.has("current_media_id")) {
     db.exec("ALTER TABLE user_lists ADD COLUMN current_media_id TEXT");
@@ -241,7 +261,8 @@ db.transaction(() => {
     db.exec("ALTER TABLE user_lists ADD COLUMN last_watched_media_id TEXT");
   }
   for (const column of ["pinned_media_id", "pinned_at"]) {
-    if (listColumns.has(column)) db.exec(`ALTER TABLE user_lists DROP COLUMN ${column}`);
+    if (listColumns.has(column))
+      db.exec(`ALTER TABLE user_lists DROP COLUMN ${column}`);
   }
   if (mediaStateColumns.has("finished")) {
     db.exec("ALTER TABLE user_media_state DROP COLUMN finished");

@@ -173,6 +173,10 @@ ul.coverList li.fileWrapper {
 #subtitleSearchForm {
   margin-bottom: 1em;
 }
+#subtitleLanguage {
+  border: none;
+  color: #eee;
+}
 #subtitleStatus,
 #subtitleResults li {
   color: #eee;

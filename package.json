@@ -4,6 +4,7 @@
     "better-sqlite3": "^13.0.3",
     "cookie-parser": "^1.4.7",
     "express": "^5.2.1",
+    "franc": "^6.2.0",
     "fs": "^0.0.1-security",
     "hls.js": "^1.7.3",
     "path": "^0.12.7"

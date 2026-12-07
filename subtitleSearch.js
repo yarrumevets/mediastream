@@ -13,24 +13,31 @@ const FOLLOWING_TEXT = Array.from(
   { length: FOLLOWING_CUES },
   (_, i) => `COALESCE(' ' || LEAD(${CUE_TEXT}, ${i + 1}) OVER cue_order, '')`,
 ).join(" || ");
-// Each cue joined with the cues after it, kept only where the phrase's first occurrence begins in that cue.
-// Only videos containing the query's longest word (@anchor) are windowed.
+
+// Each cue joined with the cues after it in the same file, kept only where the phrase's first
+// occurrence begins in that cue. Only files in the language (if any) containing the query's
+// longest word (@anchor) are windowed.
 const findCues = db.prepare(`
   WITH cue_windows AS (
-    SELECT c.media_id, c.start_seconds,
+    SELECT c.subtitle_file_id, c.start_seconds,
            length(${CUE_TEXT}) AS first_length,
            ${CUE_TEXT} || ${FOLLOWING_TEXT} AS text
     FROM subtitle_cues c
-    WHERE c.media_id IN (
-      SELECT media_id FROM subtitle_cues WHERE text LIKE @anchor ESCAPE '\\'
+    WHERE c.subtitle_file_id IN (
+      SELECT a.subtitle_file_id
+      FROM subtitle_cues a
+      JOIN subtitle_files f ON f.id = a.subtitle_file_id
+      WHERE a.text LIKE @anchor ESCAPE '\\'
+        AND (@language IS NULL OR f.language = @language)
     )
-    WINDOW cue_order AS (PARTITION BY c.media_id ORDER BY c.start_seconds, c.id)
+    WINDOW cue_order AS (PARTITION BY c.subtitle_file_id ORDER BY c.start_seconds, c.id)
   )
   SELECT w.start_seconds AS startSeconds, w.text, m.id AS mediaId,
          m.filename AS name, v.tree_path AS treePath
   FROM cue_windows w
-  JOIN subtitle_videos v ON v.media_id = w.media_id
-  JOIN media m ON m.id = w.media_id
+  JOIN subtitle_files f ON f.id = w.subtitle_file_id
+  JOIN subtitle_videos v ON v.media_id = f.media_id
+  JOIN media m ON m.id = f.media_id
   WHERE w.text LIKE @pattern ESCAPE '\\'
     AND instr(lower(w.text), lower(@query)) <= w.first_length
   LIMIT ${MAX_RESULTS}
@@ -73,24 +80,36 @@ const longestWord = (query) =>
   query
     .split(" ")
     .reduce((longest, word) => (word.length > longest.length ? word : longest));
-export const searchSubtitles = (query) =>
-  findCues
-    .all({
-      anchor: `%${escapeLike(longestWord(query))}%`,
-      pattern: `%${escapeLike(query)}%`,
-      query,
-    })
-    .flatMap((row) => {
-      const snippet = buildSnippet(row.text, query);
-      if (!snippet) return [];
-      return [
-        {
-          ...getTitleFolder(row.treePath),
-          ...snippet,
-          treePath: row.treePath,
-          name: row.name,
-          mediaId: row.mediaId,
-          seconds: Math.max(0, row.startSeconds - LEAD_IN_SECONDS),
-        },
-      ];
+
+const toResult = (row, query) => {
+  const snippet = buildSnippet(row.text, query);
+  if (!snippet) return null;
+  return {
+    ...getTitleFolder(row.treePath),
+    ...snippet,
+    treePath: row.treePath,
+    name: row.name,
+    mediaId: row.mediaId,
+    seconds: Math.max(0, row.startSeconds - LEAD_IN_SECONDS),
+  };
+};
+// The same line in several tracks of one video (e.g. an external and an embedded copy) is shown once.
+const resultKey = ({ mediaId, seconds, before, match, after }) =>
+  [mediaId, seconds, before + match + after].join("|");
+// language: a language tag, or null for all languages.
+export const searchSubtitles = (query, language = null) => {
+  const rows = findCues.all({
+    anchor: `%${escapeLike(longestWord(query))}%`,
+    pattern: `%${escapeLike(query)}%`,
+    query,
+    language,
+  });
+  const seen = new Set();
+  return rows
+    .map((row) => toResult(row, query))
+    .filter((result) => {
+      if (!result || seen.has(resultKey(result))) return false;
+      seen.add(resultKey(result));
+      return true;
     });
+};

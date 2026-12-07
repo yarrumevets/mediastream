@@ -52,6 +52,7 @@ import { markFavorites, getFavoriteFolders, setFavorite } from "./favorites.js";
 import { markWatched } from "./watched.js";
 import { getSegments } from "./segments.js";
 import { normalizeSearchQuery, searchSubtitles } from "./subtitleSearch.js";
+import { toLanguageTag } from "./language.js";
 import { markPreviews, getPreviewClipPath } from "./previews.js";
 
 await initMedia(); // @TODO - refactor - this is probably a useless function and should just be moved here so the server can dictate which init calls are made.
@@ -327,5 +328,6 @@ app.delete("/lists/:listId/items/:itemId", (req, res) => {
 app.get("/subtitle-search", (req, res) => {
   const query = normalizeSearchQuery(req.query.q);
   if (!query) return res.status(400).json({ error: "Invalid query" });
-  res.json({ results: searchSubtitles(query) });
+  const language = toLanguageTag(req.query.language);
+  res.json({ results: searchSubtitles(query, language) });
 });

@@ -2,6 +2,7 @@ const elForm = document.getElementById("subtitleSearchForm");
 const elQuery = document.getElementById("subtitleQuery");
 const elStatus = document.getElementById("subtitleStatus");
 const elResults = document.getElementById("subtitleResults");
+const getSelectedLanguage = () => new FormData(elForm).get("language") ?? "";
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -65,8 +66,9 @@ const renderResults = (results) => {
   elStatus.textContent = results.length ? "" : "No results";
 };
 
-const searchSubtitles = async (query) => {
-  const res = await fetch(`/subtitle-search?q=${encodeURIComponent(query)}`);
+const searchSubtitles = async (query, language) => {
+  const params = new URLSearchParams({ q: query, language });
+  const res = await fetch(`/subtitle-search?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()).results;
 };
@@ -80,7 +82,7 @@ elForm.addEventListener("submit", async (e) => {
   const currentRequest = ++requestId;
   elStatus.textContent = "Searching...";
   try {
-    const results = await searchSubtitles(query);
+    const results = await searchSubtitles(query, getSelectedLanguage());
     if (currentRequest !== requestId) return;
     renderResults(results);
   } catch (err) {
@@ -88,5 +90,12 @@ elForm.addEventListener("submit", async (e) => {
     console.error("Subtitle search failed: ", err);
     elResults.replaceChildren();
     elStatus.textContent = "Search failed. Please try again.";
+  }
+});
+
+// Switching language re-runs the current search.
+elForm.addEventListener("change", (e) => {
+  if (e.target.name === "language" && elQuery.value.trim()) {
+    elForm.requestSubmit();
   }
 });

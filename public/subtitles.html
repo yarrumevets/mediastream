@@ -23,6 +23,19 @@
           autofocus
         />
         <button type="submit">search subtitles</button>
+        <fieldset id="subtitleLanguage">
+          <label
+            ><input type="radio" name="language" value="" checked /> All
+            Languages</label
+          >
+          <label
+            ><input type="radio" name="language" value="en" /> English
+            Only</label
+          >
+          <label lang="ja"
+            ><input type="radio" name="language" value="ja" /> 日本語のみ</label
+          >
+        </fieldset>
       </form>
       <p id="subtitleStatus"></p>
       <ul id="subtitleResults"></ul>
