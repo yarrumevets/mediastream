@@ -1,11 +1,13 @@
 import Database from "better-sqlite3";
 
 const db = new Database("media.db");
-// Subtitle cues are now stored per subtitle file instead of per video. Cues in the older format
-// are dropped before the schema below is applied; updateSubtitles.js rebuilds them.
-const hasLegacySubtitleCues = db
+// Subtitle cues in an older format (without search_text) are dropped before the schema below
+// is applied. Run updateSubtitles.js to rebuild them.
+const subtitleCueColumns = db
   .pragma("table_info(subtitle_cues)")
-  .some((column) => column.name === "media_id");
+  .map((column) => column.name);
+const hasLegacySubtitleCues =
+  subtitleCueColumns.length > 0 && !subtitleCueColumns.includes("search_text");
 if (hasLegacySubtitleCues) db.exec("DROP TABLE subtitle_cues");
 
 // Store dates with: new Date().toISOString(), ex: 2026-09-30T01:42:15.123Z ,
@@ -82,6 +84,7 @@ db.exec(
     subtitle_file_id INTEGER NOT NULL,
     start_seconds REAL NOT NULL,
     text TEXT NOT NULL,
+    search_text TEXT NOT NULL,
     FOREIGN KEY (subtitle_file_id) REFERENCES subtitle_files(id)
   );
   CREATE INDEX IF NOT EXISTS idx_subtitle_cues_file_start ON subtitle_cues(subtitle_file_id, start_seconds, id);

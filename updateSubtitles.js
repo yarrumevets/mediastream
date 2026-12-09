@@ -12,6 +12,7 @@ import config from "./config.js";
 import { buildMediaTree } from "./media.js";
 import { parseVtt } from "./vttParser.js";
 import { detectLanguage } from "./language.js";
+import { toSearchText } from "./searchText.js";
 const findMediaId = db.prepare(
   "SELECT id FROM media WHERE path = ? AND file_size = ?",
 );
@@ -22,7 +23,7 @@ const insertFile = db.prepare(
   "INSERT INTO subtitle_files (media_id, tree_path, language) VALUES (?, ?, ?)",
 );
 const insertCue = db.prepare(
-  "INSERT INTO subtitle_cues (subtitle_file_id, start_seconds, text) VALUES (?, ?, ?)",
+  "INSERT INTO subtitle_cues (subtitle_file_id, start_seconds, text, search_text) VALUES (?, ?, ?, ?)",
 );
 const getVideoNodes = (nodes) =>
   nodes.flatMap((node) => {
@@ -70,7 +71,7 @@ const filesPerLanguage = {};
 const saveSubtitleFile = (mediaId, { treePath, language, cues }) => {
   const fileId = insertFile.run(mediaId, treePath, language).lastInsertRowid;
   for (const { start, text } of cues) {
-    insertCue.run(fileId, start, text);
+    insertCue.run(fileId, start, text, toSearchText(text));
   }
   filesPerLanguage[language] = (filesPerLanguage[language] ?? 0) + 1;
   cueCount += cues.length;
