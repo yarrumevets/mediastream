@@ -14,14 +14,16 @@ const HoverPreview = (() => {
     elVideo.disablePictureInPicture = true;
     elVideo.disableRemotePlayback = true;
     // Stays invisible until there is a frame to show.
-  elVideo.addEventListener(
-    "playing",
-    () => {
-      elVideo.classList.add("isPlaying");
-      elVideo.dispatchEvent(new Event("previewchange", { bubbles: true }));
-    },
-    { once: true },
-  );
+    elVideo.addEventListener(
+      "playing",
+      () => {
+        elVideo.classList.add("isPlaying");
+        elVideo.dispatchEvent(new Event("previewchange", { bubbles: true }));
+      },
+      { once: true },
+    );
+    return elVideo;
+  };
 
   // elTrigger: the hovered element. elContainer: the (positioned) element the clip covers.
   const attach = (elTrigger, elContainer, treePath) => {
