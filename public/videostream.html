@@ -63,7 +63,7 @@
           .join("/")}`;
       };
 
-      window.onload = function () {
+      window.onload = async function () {
         // Set the page title from config.
         const pageTitle = document.getElementById("pageTitle");
         pageTitle.innerHTML = window.CONFIG.displayName;
@@ -71,6 +71,7 @@
         const url = new URL(window.location.href);
         const autoplay = url.searchParams.get("autoplay") === "1";
         const join = url.searchParams.get("join") === "1";
+        const untracked = url.searchParams.get("untracked") === "1"; // From subtitle search: nothing is saved.
 
         const tParam = url.searchParams.get("t"); // seconds, from subtitle search.
         const startAt = tParam === null ? null : Number(tParam);
@@ -190,6 +191,13 @@
           playbackModeIcon.title = `Playing via ${MODE_INFO[mode].label}`;
           playbackModeButton.textContent = `${MODE_INFO[otherMode].icon} Use ${MODE_INFO[otherMode].label}`;
         };
+
+        if (!join)
+          await postJson("/select-video", {
+            listId: Number(url.searchParams.get("list")) || null,
+            untracked,
+          });
+
         const videoSource = VideoSource.create({
           videoPlayer,
           fileUrl: `/file?path=${encodeURIComponent(videoUrl)}`,
@@ -330,10 +338,6 @@
 
         // Initialize
         const init = async () => {
-          // Broadcast the current/new video if not joining.
-          if (!join)
-            await postJson("/select-video", { listId: playlist.getListId() });
-
           // Check for persisted playback position.
           const res = await fetch(`/progress?mediaId=${videoId}`);
           const data = await res.json();

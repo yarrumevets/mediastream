@@ -22,14 +22,16 @@
           required
           autofocus
         />
-        <button type="submit">search subtitles</button>
+        <button id="subtitleSearchButton" type="submit" disabled>
+          search subtitles
+        </button>
         <fieldset id="subtitleLanguage">
           <label
-            ><input type="radio" name="language" value="" checked /> All
+            ><input type="radio" name="language" value="" /> All
             Languages</label
           >
           <label
-            ><input type="radio" name="language" value="en" /> English
+            ><input type="radio" name="language" value="en" checked /> English
             Only</label
           >
           <label lang="ja"

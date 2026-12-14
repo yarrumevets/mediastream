@@ -1,8 +1,12 @@
 const elForm = document.getElementById("subtitleSearchForm");
 const elQuery = document.getElementById("subtitleQuery");
+const elSearchButton = document.getElementById("subtitleSearchButton");
 const elStatus = document.getElementById("subtitleStatus");
 const elResults = document.getElementById("subtitleResults");
 const getSelectedLanguage = () => new FormData(elForm).get("language") ?? "";
+
+const MIN_QUERY_CHARS = 3; // Non-whitespace characters needed to search.
+const SEARCH_COOLDOWN_MS = 2000; // The button stays disabled at least this long after a search starts.
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -14,6 +18,8 @@ const formatTimestamp = (totalSeconds) => {
   return `${hours}:${pad2(minutes)}:${pad2(seconds)}`;
 };
 
+// Opens at the matched line, in HLS from the start (no time to switch if native audio fails),
+// and untracked: the saved position and watch history are left alone.
 const watchUrl = ({ treePath, name, mediaId, seconds }) => {
   const params = new URLSearchParams({
     path: treePath,
@@ -21,6 +27,8 @@ const watchUrl = ({ treePath, name, mediaId, seconds }) => {
     id: mediaId,
     autoplay: 1,
     t: seconds,
+    player: "hls",
+    untracked: 1,
   });
   return `/${PLAYER_PAGE}?${params}`;
 };
@@ -73,29 +81,42 @@ const searchSubtitles = async (query, language) => {
   return (await res.json()).results;
 };
 
-let requestId = 0;
+const isSearchable = (query) =>
+  [...query.replace(/\s/g, "")].length >= MIN_QUERY_CHARS;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let isSearching = false; // From submit until the results are in and the cooldown has passed.
+
+const renderSearchButton = () => {
+  elSearchButton.disabled = isSearching || !isSearchable(elQuery.value);
+};
+
+const setSearching = (searching) => {
+  isSearching = searching;
+  renderSearchButton();
+};
 
 elForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const query = elQuery.value.trim();
-  if (!query) return;
-  const currentRequest = ++requestId;
+  if (isSearching || !isSearchable(query)) return;
+  setSearching(true);
+  const cooldown = wait(SEARCH_COOLDOWN_MS);
   elStatus.textContent = "Searching...";
   try {
-    const results = await searchSubtitles(query, getSelectedLanguage());
-    if (currentRequest !== requestId) return;
-    renderResults(results);
+    renderResults(await searchSubtitles(query, getSelectedLanguage()));
   } catch (err) {
-    if (currentRequest !== requestId) return;
     console.error("Subtitle search failed: ", err);
     elResults.replaceChildren();
     elStatus.textContent = "Search failed. Please try again.";
+  } finally {
+    await cooldown;
+    setSearching(false);
   }
 });
 
-// Switching language re-runs the current search.
-elForm.addEventListener("change", (e) => {
-  if (e.target.name === "language" && elQuery.value.trim()) {
-    elForm.requestSubmit();
-  }
-});
+elQuery.addEventListener("input", renderSearchButton);
+
+// On load, and when the browser restores a query (reload, back / forward).
+window.addEventListener("pageshow", renderSearchButton);

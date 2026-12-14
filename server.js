@@ -140,10 +140,17 @@ app.get("/segments", (req, res) => {
 // -------------------------------[ PLAYBACK ]----------------------------------//
 
 app.post("/select-video", (req, res) => {
-  const { mediaId, path, name, listId } = req.body;
+  const { mediaId, path, name, listId, untracked } = req.body;
   const list = listId ? resolveList(req.userId, listId) : null;
   const validList = list && setCurrentVideo(list, mediaId, path);
-  selectVideo(req.userId, mediaId, path, name, validList ? list.id : null);
+  selectVideo(
+    req.userId,
+    mediaId,
+    path,
+    name,
+    validList ? list.id : null,
+    untracked !== true,
+  );
   clearStreamCache(getWatchedTreePaths()); // After selectVideo, so the new video's cache is kept.
   res.json({ ok: true });
 });

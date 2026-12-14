@@ -64,10 +64,34 @@ const persistProgress = (userId, mediaId, position) => {
   ).run(userId, mediaId, Math.floor(position), new Date().toISOString());
 };
 
+// Persist a state's watch progress and position. Untracked playback is never persisted.
+const persistPlaybackState = (userId, state) => {
+  if (!state.tracked) return;
+  persistWatchSession(state.watch);
+  try {
+    const positionToPersist = inExclusionZone(state) ? 0 : state.position;
+    persistProgress(userId, state.mediaId, positionToPersist);
+  } catch (err) {
+    console.error("Failed to persist:", {
+      userId,
+      mediaId: state.mediaId,
+      position: state.position,
+      error: err.message,
+    });
+  }
+};
+
 // ---------------- State Helper Functions ----------------
 
 // Create a playback state
-const newPlaybackState = (mediaId, treePath, name, position, duration) => ({
+const newPlaybackState = (
+  mediaId,
+  treePath,
+  name,
+  position,
+  duration,
+  tracked,
+) => ({
   mediaId,
   treePath,
   name,
@@ -75,42 +99,43 @@ const newPlaybackState = (mediaId, treePath, name, position, duration) => ({
   paused: false,
   updatedAt: Date.now(),
   duration,
+  tracked, // false: nothing about this playback is saved (position, watch progress, list history).
   controlSeq: 0,
-  controlPosition: 0,
+  controlPosition: position, // Clients already on this video (tracking changed) follow to the start position.
   controlClientId: null,
 });
 
 // Explicitly select a video, creating its state if necessary.
-const selectVideo = (userId, mediaId, treePath, name, listId = null) => {
+const selectVideo = (
+  userId,
+  mediaId,
+  treePath,
+  name,
+  listId = null,
+  tracked = true,
+) => {
   let state = activePlaybackState.get(userId);
-  if (!state || state.mediaId !== mediaId) {
-    // video has changed.
-    if (state) {
-      persistWatchSession(state.watch);
-      try {
-        // Force persisting progress of the video that we're switching from, as it only persists every 10 seconds.
-        const positionToPersist = inExclusionZone(state) ? 0 : state.position;
-        persistProgress(userId, state.mediaId, positionToPersist);
-      } catch (err) {
-        console.error(
-          "Failed to persist video playback position on switching video: ",
-          err,
-        );
-      }
-    }
+  // Switching between tracked and untracked playback of the same video also starts a new state,
+  // so the tracked position is saved before, and restored after, an untracked visit.
+  const isSamePlayback =
+    state?.mediaId === mediaId && state.tracked === tracked;
+  if (!isSamePlayback) {
+    // Force persisting the state we're switching from, as it only persists periodically.
+    if (state) persistPlaybackState(userId, state);
     const position = getPersistedProgress(userId, mediaId);
     state = newPlaybackState(
       mediaId,
       treePath,
       name,
       position,
-      getVideoDuration(treePath), // getting the video duration via ffprobe - @TODO: add this to the scan job so we have it saved in DB instead.
+      getVideoDuration(treePath),
+      tracked,
     );
 
     state.watch = loadWatchSession(userId, mediaId, state.duration);
     state.controlSeq = activePlaybackState.get(userId)?.controlSeq + 1 || 0;
 
-    // get video duration. @TODO: persist the duration when found, and get from db if persisted (add to scan job?)
+    // get video duration. @TODO: persist the duration when found, and get from db if persisted (on scan job?)
 
     activePlaybackState.set(userId, state);
   }
@@ -152,23 +177,11 @@ const getProgress = (userId, mediaId) => {
 };
 
 // ---------------- PERIODIC PERSISTENCE ----------------
-// Persist every user's current position, then drop the state of inactive users.
+// Persist every tracked user's current position, then drop the state of inactive users.
 const persistActivePlaybackStates = () => {
   const now = Date.now();
   for (const [userId, state] of activePlaybackState) {
-    persistWatchSession(state.watch);
-    try {
-      const positionToPersist = inExclusionZone(state) ? 0 : state.position;
-      persistProgress(userId, state.mediaId, positionToPersist);
-    } catch (err) {
-      // console.error("Failed to persist video playback position: ", err);
-      console.error("Failed to persist:", {
-        userId,
-        mediaId: state.mediaId,
-        position: state.position,
-        error: err.message,
-      });
-    }
+    persistPlaybackState(userId, state);
     if (now - state.updatedAt > WATCHING_NOW_MS) {
       activePlaybackState.delete(userId);
     }
@@ -185,16 +198,20 @@ const saveProgress = (userId, mediaId, position, controlSeq) => {
   const now = Date.now();
   if (state.mediaId === mediaId && controlSeq === state.controlSeq) {
     // Track how much has played.
-    if (!state.paused) {
+    if (state.tracked && !state.paused) {
       const delta = position - state.position;
       if (
-        state.listId && !state.listWatchRecorded &&
-        delta > 0 && delta <= ((now - state.updatedAt) / 1000) * 2 + 0.5
+        state.listId &&
+        !state.listWatchRecorded &&
+        delta > 0 &&
+        delta <= ((now - state.updatedAt) / 1000) * 2 + 0.5
       ) {
-        db.prepare(`
+        db.prepare(
+          `
           UPDATE user_lists SET last_watched_media_id = ?
           WHERE id = ? AND user_id = ? AND current_media_id = ?
-        `).run(mediaId, state.listId, userId, mediaId);
+        `,
+        ).run(mediaId, state.listId, userId, mediaId);
         state.listWatchRecorded = true;
       }
       recordPlayback(
