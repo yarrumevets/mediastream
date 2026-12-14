@@ -23,7 +23,10 @@ const insertFile = db.prepare(
   "INSERT INTO subtitle_files (media_id, tree_path, language) VALUES (?, ?, ?)",
 );
 const insertCue = db.prepare(
-  "INSERT INTO subtitle_cues (subtitle_file_id, start_seconds, text, search_text) VALUES (?, ?, ?, ?)",
+  "INSERT INTO subtitle_cues (subtitle_file_id, position, start_seconds, text, search_text) VALUES (?, ?, ?, ?, ?)",
+);
+const rebuildCueIndex = db.prepare(
+  "INSERT INTO subtitle_cues_fts (subtitle_cues_fts) VALUES ('rebuild')",
 );
 const getVideoNodes = (nodes) =>
   nodes.flatMap((node) => {
@@ -68,14 +71,18 @@ const readSubtitleFiles = (video) => {
 let videoCount = 0;
 let cueCount = 0;
 const filesPerLanguage = {};
+
+// Cue order within a file: by start time, then as written (sort is stable).
+const inCueOrder = (cues) => [...cues].sort((a, b) => a.start - b.start);
 const saveSubtitleFile = (mediaId, { treePath, language, cues }) => {
   const fileId = insertFile.run(mediaId, treePath, language).lastInsertRowid;
-  for (const { start, text } of cues) {
-    insertCue.run(fileId, start, text, toSearchText(text));
-  }
+  inCueOrder(cues).forEach(({ start, text }, position) => {
+    insertCue.run(fileId, position, start, text, toSearchText(text));
+  });
   filesPerLanguage[language] = (filesPerLanguage[language] ?? 0) + 1;
   cueCount += cues.length;
 };
+
 const processVideo = (video) => {
   const media = findMediaId.get(video.path, video.size);
   if (!media) {
@@ -92,7 +99,13 @@ const updateSubtitles = db.transaction((videos) => {
   db.exec(
     "DELETE FROM subtitle_cues; DELETE FROM subtitle_files; DELETE FROM subtitle_videos;",
   );
-  for (const video of videos) processVideo(video);
+  for (const [i, video] of videos.entries()) {
+    console.log(`${i + 1}/${videos.length}: ${video.path}`);
+    processVideo(video);
+  }
+  console.log("Rebuilding trigram index...");
+  rebuildCueIndex.run();
+  console.log("Index rebuilt.");
 });
 const videos = getVideoNodes(await buildMediaTree());
 try {

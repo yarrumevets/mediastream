@@ -1,14 +1,18 @@
 import Database from "better-sqlite3";
 
 const db = new Database("media.db");
-// Subtitle cues in an older format (without search_text) are dropped before the schema below
-// is applied. Run updateSubtitles.js to rebuild them.
+// Subtitle cues in an older format (missing any of these columns) are dropped, with their search
+// index, before the schema below is applied. Run updateSubtitles.js to rebuild them.
+const REQUIRED_CUE_COLUMNS = ["search_text", "position"];
 const subtitleCueColumns = db
   .pragma("table_info(subtitle_cues)")
   .map((column) => column.name);
 const hasLegacySubtitleCues =
-  subtitleCueColumns.length > 0 && !subtitleCueColumns.includes("search_text");
-if (hasLegacySubtitleCues) db.exec("DROP TABLE subtitle_cues");
+  subtitleCueColumns.length > 0 &&
+  !REQUIRED_CUE_COLUMNS.every((column) => subtitleCueColumns.includes(column));
+if (hasLegacySubtitleCues) {
+  db.exec("DROP TABLE IF EXISTS subtitle_cues_fts; DROP TABLE subtitle_cues");
+}
 
 // Store dates with: new Date().toISOString(), ex: 2026-09-30T01:42:15.123Z ,
 // Booleans 0 / 1 (ex: watched )
@@ -79,15 +83,24 @@ db.exec(
     FOREIGN KEY (media_id) REFERENCES media(id)
   );
   CREATE INDEX IF NOT EXISTS idx_subtitle_files_language ON subtitle_files(language);
-  CREATE TABLE IF NOT EXISTS subtitle_cues (
+
+    CREATE TABLE IF NOT EXISTS subtitle_cues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subtitle_file_id INTEGER NOT NULL,
+    position INTEGER NOT NULL, -- 0-based order within the file (by start time)
     start_seconds REAL NOT NULL,
     text TEXT NOT NULL,
     search_text TEXT NOT NULL,
     FOREIGN KEY (subtitle_file_id) REFERENCES subtitle_files(id)
   );
-  CREATE INDEX IF NOT EXISTS idx_subtitle_cues_file_start ON subtitle_cues(subtitle_file_id, start_seconds, id);
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_subtitle_cues_file_position ON subtitle_cues(subtitle_file_id, position);
+  
+  CREATE VIRTUAL TABLE IF NOT EXISTS subtitle_cues_fts USING fts5(
+    text, search_text,
+    content='subtitle_cues', content_rowid='id',
+    tokenize='trigram case_sensitive 1'
+  );
 
   CREATE TABLE IF NOT EXISTS media_segments (
     media_id TEXT PRIMARY KEY,
